@@ -47,13 +47,10 @@ log "building frontend"
 ( cd frontend && npm ci --silent && npm run build )
 [[ -f frontend/dist/index.html ]] || fail "frontend build produced no dist/index.html"
 
-# 5) systemd unit
+# 5) systemd unit (placeholders __DUT_USER__ / __DUT_PULSE_DSN__ 渲染后安装)
 log "installing systemd unit"
-log "rendering systemd unit (replacing __DUT_USER__ → $DUT_USER)"
-sed "s/__DUT_USER__/${DUT_USER}/g" deploy/dut-pulse.service > /tmp/dut-pulse.service.rendered
-sudo cp /tmp/dut-pulse.service.rendered "$UNIT_PATH"
-rm -f /tmp/dut-pulse.service.rendered
-sudo systemctl daemon-reload
+need_sudo
+install_unit_if_changed "$REPO" || true  # 0=changed, 1=unchanged, 2=error
 sudo systemctl enable "$SERVICE_NAME"
 sudo systemctl restart "$SERVICE_NAME"
 
@@ -77,7 +74,7 @@ DUT Pulse installed & running.
   Web UI:     http://$(hostname -I 2>/dev/null | awk '{print $1}'):28000
   Status:     systemctl status $SERVICE_NAME
   Logs:       journalctl -u $SERVICE_NAME -f
-  DB:         $STATE_DIR/db.sqlite
+  Backend:    PG (TimescaleDB) — DSN injected via systemd Environment
 
 下一步:
   - 用 CLI 添加主机:.venv/bin/python -m backend.cli add-host root@1.2.3.4 --hostname X

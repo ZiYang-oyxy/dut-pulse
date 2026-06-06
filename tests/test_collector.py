@@ -259,3 +259,54 @@ class TestSampleMany:
         states = {r.host_id: r.state for r in results}
         assert states[a.id] == "FREE"
         assert states[b.id] == "UNREACH"
+
+
+# ========== Repo 路径 smoke：collector 接 Repo 而非 conn ==========
+
+@pytest.mark.asyncio
+async def test_collector_works_with_sqlite_repo() -> None:
+    """sample_one 直接吃 SqliteRepo（绕开 _ConnAsRepo 适配路径）。"""
+    from backend.repo import make_repo
+
+    repo = make_repo("sqlite:///:memory:")
+    await repo.init()
+    try:
+        from backend.models import HostIn
+
+        host = await repo.add_host(HostIn(hostname="r", ssh_target="root@1.1.1.1"))
+        fx = FakeSshExecutor({"root@1.1.1.1": (_load("sample_busy.txt"), 0)})
+        res = await sample_one(host, fx, repo, dict(DEFAULTS), now=1_700_000_000)
+        assert res.state == "BUSY"
+        latest = await repo.latest_sample(host.id)
+        assert latest is not None and latest.state == "BUSY"
+        # host_latest 也应已 upsert
+        m = await repo.get_host_latest_map([host.id])
+        assert host.id in m and m[host.id]["state"] == "BUSY"
+    finally:
+        await repo.close()
+
+
+@pytest.mark.asyncio
+async def test_collector_sample_many_with_sqlite_repo() -> None:
+    from backend.repo import make_repo
+
+    repo = make_repo("sqlite:///:memory:")
+    await repo.init()
+    try:
+        from backend.collector import sample_many
+        from backend.models import HostIn
+
+        a = await repo.add_host(HostIn(hostname="a", ssh_target="root@a"))
+        b = await repo.add_host(HostIn(hostname="b", ssh_target="root@b"))
+        fx = FakeSshExecutor(
+            {
+                "root@a": (_load("sample_free.txt"), 0),
+                "root@b": ConnectionError("nope"),
+            }
+        )
+        results = await sample_many([a, b], fx, repo, dict(DEFAULTS), now=1)
+        states = {r.host_id: r.state for r in results}
+        assert states[a.id] == "FREE"
+        assert states[b.id] == "UNREACH"
+    finally:
+        await repo.close()

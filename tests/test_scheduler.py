@@ -77,3 +77,25 @@ async def test_start_shutdown_idempotent(tmp_path: Path) -> None:
     await sched.start()
     await sched.shutdown()
     await sched.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_scheduler_with_explicit_repo() -> None:
+    """Scheduler 接受已构造的 Repo (PG 路径形态)。"""
+    from backend.repo import make_repo
+
+    repo = make_repo("sqlite:///:memory:")
+    await repo.init()
+    try:
+        from backend.models import HostIn
+
+        await repo.add_host(HostIn(hostname="r", ssh_target="root@1.1.1.1"))
+        fx = FakeSshExecutor({"root@1.1.1.1": (_load("sample_free.txt"), 0)})
+        sched = Scheduler(repo, fx)
+        res = await sched.tick_once()
+        assert res.sampled == 1
+        hosts = await repo.list_hosts(enabled_only=True)
+        s = await repo.latest_sample(hosts[0].id)
+        assert s is not None and s.state == "FREE"
+    finally:
+        await repo.close()

@@ -41,9 +41,33 @@ def _make_lifespan(dsn: str):
         await repo.init()
         app.state.repo = repo
         log.info("app_pg lifespan: repo initialized (%s)", type(repo).__name__)
+
+        sched = None
+        # 默认起 scheduler;DUT_PULSE_SCHED=0 跳过 (本地起读路径自测用)。
+        if os.environ.get("DUT_PULSE_SCHED", "1") == "1":
+            try:
+                from backend.scheduler import Scheduler
+                from backend.ssh_runner import AsyncSshExecutor
+
+                sched = Scheduler(repo, AsyncSshExecutor())
+                await sched.start()
+                app.state.scheduler = sched
+                log.info("app_pg lifespan: scheduler started")
+            except Exception:
+                log.exception("app_pg lifespan: scheduler start failed; continuing read-only")
+                sched = None
+        else:
+            log.info("app_pg lifespan: scheduler skipped (DUT_PULSE_SCHED=0)")
+
         try:
             yield
         finally:
+            if sched is not None:
+                try:
+                    await sched.shutdown()
+                    log.info("app_pg lifespan: scheduler shut down")
+                except Exception:
+                    log.exception("app_pg lifespan: scheduler shutdown error")
             await repo.close()
 
     return lifespan

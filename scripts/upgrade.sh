@@ -39,14 +39,17 @@ log "upgrade scope=$SCOPE pip=$do_pip frontend=$do_frontend"
 [[ -f "$UNIT_PATH" ]] || fail "$UNIT_PATH not found — run scripts/install.sh first"
 [[ -d .venv ]]        || fail ".venv missing — run scripts/install.sh first"
 
-# 1) 提示 unit 是否需要重装
-# 比较"渲染后"的 service 与已装版本(避免占位符永远报 differs)
-sed "s/__DUT_USER__/${DUT_USER}/g" deploy/dut-pulse.service > /tmp/dut-pulse.service.rendered
-if ! sudo cmp -s /tmp/dut-pulse.service.rendered "$UNIT_PATH"; then
-    log "WARN: deploy/dut-pulse.service (rendered) differs from installed unit"
-    log "      run scripts/install.sh again to refresh systemd unit"
-fi
-rm -f /tmp/dut-pulse.service.rendered
+# 1) systemd unit —— 变更则就地重装(install.sh 不必重跑;支持 PG/Sqlite 切换)
+need_sudo
+set +e
+install_unit_if_changed "$REPO"
+unit_rc=$?
+set -e
+case "$unit_rc" in
+    0) log "unit reinstalled (daemon-reload done)";;
+    1) log "unit unchanged";;
+    *) fail "render_unit / install_unit_if_changed failed";;
+esac
 
 # 2) 同步 python 依赖
 if [[ "$do_pip" == "1" ]]; then
