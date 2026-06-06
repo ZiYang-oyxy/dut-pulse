@@ -1,0 +1,11 @@
+{
+  "plan": "docs/superpowers/plans/2026-06-06-phase2-read-path.md",
+  "tasks": [
+    {"id": "1", "subject": "Task 1: host_latest 投影表 + 采样时 upsert", "status": "completed", "blockedBy": []},
+    {"id": "2", "subject": "Task 2: summary 与列表当前态走投影表", "status": "completed", "blockedBy": ["1"]},
+    {"id": "3", "subject": "Task 3: GET /api/hosts 分页", "status": "completed", "blockedBy": ["1"]},
+    {"id": "4", "subject": "Task 4: 前端类型 + api 客户端支持分页", "status": "completed", "blockedBy": ["3"]},
+    {"id": "5", "subject": "Task 5: 前端表格虚拟滚动", "status": "completed", "blockedBy": ["4"]},
+    {"id": "6", "subject": "Task 6: 热力物化表 heatmap_buckets + rollup", "status": "completed", "blockedBy": []}
+  ]
+}

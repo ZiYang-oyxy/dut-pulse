@@ -1,0 +1,46 @@
+{
+  "planPath": "docs/superpowers/plans/2026-06-06-phase1-collect-throughput.md",
+  "tasks": [
+    {
+      "id": 1,
+      "subject": "P1-T1: SshConnectionPool 连接池抽象",
+      "status": "pending",
+      "description": "Create backend/ssh_pool.py + tests/test_ssh_pool.py. 同 target 复用一条连接、坏连接重建、close_all 清空、并发首次只建一条。Verify: .venv/bin/pytest tests/test_ssh_pool.py -v"
+    },
+    {
+      "id": 2,
+      "subject": "P1-T2: AsyncSshExecutor 走连接池",
+      "status": "pending",
+      "blockedBy": [1],
+      "description": "Modify backend/ssh_runner.py + backend/main.py + tests/test_ssh_runner_pooled.py. pooled=True 默认复用，旧路径重命名 _run_fresh 保留。Verify: .venv/bin/pytest tests/test_ssh_runner_pooled.py tests/test_ssh_runner_parse.py -v"
+    },
+    {
+      "id": 3,
+      "subject": "P1-T3: 批量事务 —— 单 tick 一次提交",
+      "status": "pending",
+      "description": "Modify backend/db.py(写函数加 commit 开关) + backend/collector.py + tests/test_collector_batch.py. sample_many 末尾一次 commit。Verify: .venv/bin/pytest tests/test_collector_batch.py tests/test_collector.py -v"
+    },
+    {
+      "id": 4,
+      "subject": "P1-T4: 调度解耦 —— tick 入队 + worker 池",
+      "status": "pending",
+      "blockedBy": [3],
+      "description": "Modify backend/scheduler.py + backend/main.py + tests/test_scheduler_workers.py. 双队列+去重+worker池+wait_idle，shutdown 关池。Verify: .venv/bin/pytest tests/test_scheduler_workers.py tests/test_scheduler.py -v"
+    },
+    {
+      "id": 5,
+      "subject": "P1-T5: 失联主机退避调度",
+      "status": "pending",
+      "blockedBy": [4],
+      "description": "Create backend/backoff.py + Modify backend/scheduler.py + tests/test_backoff.py,test_scheduler_backoff.py. 指数退避封顶,恢复清零。Verify: .venv/bin/pytest tests/test_backoff.py tests/test_scheduler_backoff.py -v"
+    },
+    {
+      "id": 6,
+      "subject": "P1-T6: 默认并发提升 + 回归冒烟",
+      "status": "pending",
+      "blockedBy": [2, 5],
+      "description": "Modify backend/settings_defaults.py(ssh_concurrency 16->64) + 同步 test_db_settings.py. 全量回归+冒烟。Verify: .venv/bin/pytest && bash scripts/smoke_api.sh"
+    }
+  ],
+  "lastUpdated": "2026-06-06"
+}
