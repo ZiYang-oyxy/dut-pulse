@@ -16,7 +16,7 @@ import { RefreshIndicator } from "./ui/RefreshIndicator";
 import { useManualRefresh, REFRESH_KEYS } from "../lib/refresh";
 
 const WINDOWS: Window[] = ["24h", "7d", "30d"];
-const STATES: State[] = ["BUSY", "OCCUPIED", "IDLE_R", "FREE", "UNREACH"];
+const STATES: State[] = ["BUSY", "OCCUPIED", "IDLE_R", "FREE", "UNREACH", "AUTHFAIL"];
 const STATE_OPTIONS: MultiSelectOption[] = STATES.map((s) => ({
   value: s,
   label: stateLabel(s),

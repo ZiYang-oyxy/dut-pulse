@@ -1,7 +1,7 @@
 import type { ListHostsParams, SortDir, SortKey, State, Window } from "../types";
 
 const VALID_WINDOWS: Window[] = ["24h", "7d", "30d"];
-const VALID_STATES: State[] = ["BUSY", "OCCUPIED", "IDLE_R", "FREE", "UNREACH"];
+const VALID_STATES: State[] = ["BUSY", "OCCUPIED", "IDLE_R", "FREE", "UNREACH", "AUTHFAIL"];
 const VALID_SORTS: SortKey[] = ["hostname", "state", "min_idle_sec", "vacancy_rate"];
 
 function parseSort(raw: string | null): { sort?: SortKey; sortDir?: SortDir } {

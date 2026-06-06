@@ -23,6 +23,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from math import ceil
 from typing import Any
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -32,7 +33,8 @@ from backend.collector import sample_many, sample_one
 from backend.repo import Repo
 from backend.ssh_runner import SshExecutor
 
-BACKOFF_CAP_SEC = 1800
+BACKOFF_CAP_SEC = 600  # 失联机退避上限 10min(1800→600:慢机恢复更快)
+TICK_SEC = 30  # 固定密拍间隔;每拍只取一批,采样在 sample_interval 周期内均匀铺开
 
 log = logging.getLogger("dut_pulse.scheduler")
 
@@ -94,10 +96,11 @@ class Scheduler:
         await self.start_workers(concurrency=int(cfg.get("ssh_concurrency", 16)))
 
         self._aps = AsyncIOScheduler()
+        # tick 用 TICK_SEC 密拍,每拍只取一批,采样在 sample_interval 周期内自然铺开。
         self._aps.add_job(
             self._tick_job,
             "interval",
-            seconds=interval,
+            seconds=TICK_SEC,
             coalesce=True,
             max_instances=1,
             id="tick",
@@ -115,7 +118,8 @@ class Scheduler:
         self._aps.start()
         self._started = True
         log.info(
-            "scheduler started: tick every %ss, prune at %02d:00 (repo=%s)",
+            "scheduler started: tick every %ss (interval=%ss), prune at %02d:00 (repo=%s)",
+            TICK_SEC,
             interval,
             PRUNE_HOUR_LOCAL,
             type(self._repo).__name__,
@@ -212,7 +216,8 @@ class Scheduler:
                 return TickResult(sampled=len(hosts), elapsed_sec=self._time() - t0)
             now_ts = int(t0)
             base_interval = int(cfg.get("sample_interval_sec", 60))
-            n = 0
+            # 收集本拍 eligible host(过滤 inflight + 未到退避到期)。
+            eligible: list[int] = []
             for h in hosts:
                 if h.id in self._inflight:
                     continue
@@ -221,12 +226,21 @@ class Scheduler:
                     fails, last_ts=last, base=base_interval, cap=BACKOFF_CAP_SEC
                 ):
                     continue
-                self._inflight.add(h.id)
-                self._normal_q.put_nowait(h.id)
-                n += 1
-            if n:
-                self._idle_event.clear()
-            return TickResult(sampled=n, elapsed_sec=self._time() - t0)
+                eligible.append(h.id)
+            if not eligible:
+                return TickResult(sampled=0, elapsed_sec=self._time() - t0)
+            # 算批大小:让所有 eligible 在一个 sample_interval 周期内被铺完。
+            ticks_per_interval = max(1, base_interval // TICK_SEC)
+            batch = max(1, ceil(len(eligible) / ticks_per_interval))
+            # 按 last_seen ts 升序排(最久未采优先);无记录视为 0 → 最高优先。
+            latest = await self._repo.get_host_latest_map(eligible)
+            eligible.sort(key=lambda hid: latest.get(hid, {}).get("ts", 0))
+            picked = eligible[:batch]
+            for hid in picked:
+                self._inflight.add(hid)
+                self._normal_q.put_nowait(hid)
+            self._idle_event.clear()
+            return TickResult(sampled=len(picked), elapsed_sec=self._time() - t0)
 
     async def _priority_one(self, host_id: int) -> None:
         await self._ensure_repo()
@@ -237,7 +251,7 @@ class Scheduler:
         result = await sample_one(
             host, self.executor, self._repo, cfg, now=int(self._time())
         )
-        if result.state == "UNREACH":
+        if result.state in ("UNREACH", "AUTHFAIL"):
             fails, _ = self._backoff.get(host_id, (0, 0))
             self._backoff[host_id] = (fails + 1, int(self._time()))
         else:

@@ -3,7 +3,7 @@ import { bucketBg } from "../../lib/states";
 import type { State } from "../../types";
 import { stateLabel } from "../../lib/states";
 
-const STATE_KEYS: State[] = ["BUSY", "OCCUPIED", "IDLE_R", "FREE", "UNREACH"];
+const STATE_KEYS: State[] = ["BUSY", "OCCUPIED", "IDLE_R", "FREE", "UNREACH", "AUTHFAIL"];
 
 function bucketLabel(b: string): string {
   if (b === "NONE") return "—";

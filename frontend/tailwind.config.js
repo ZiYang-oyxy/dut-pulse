@@ -29,6 +29,7 @@ export default {
           free: "#00E0A4",
           unreach: "#51616A",
           stale: "#6F8087",
+          authfail: "#A78BFA",
         },
       },
       fontFamily: {

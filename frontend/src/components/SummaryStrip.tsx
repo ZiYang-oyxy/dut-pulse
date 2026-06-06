@@ -8,7 +8,7 @@ import { stateDot, stateLabel, STALE_INFO } from "../lib/states";
 import { ErrorBanner } from "./ui/ErrorBanner";
 import { StateLegend } from "./StateLegend";
 
-const STATES: State[] = ["BUSY", "OCCUPIED", "IDLE_R", "FREE", "UNREACH"];
+const STATES: State[] = ["BUSY", "OCCUPIED", "IDLE_R", "FREE", "UNREACH", "AUTHFAIL"];
 
 interface SummaryStripProps {
   hosts?: HostListItem[];
@@ -74,7 +74,7 @@ export function SummaryStrip({ hosts, compact = false }: SummaryStripProps) {
   // derive counts/total/stale: from hosts if provided, else from q.data
   const derived = useMemo(() => {
     if (hosts) {
-      const c = { BUSY: 0, OCCUPIED: 0, IDLE_R: 0, FREE: 0, UNREACH: 0, STALE: 0 };
+      const c = { BUSY: 0, OCCUPIED: 0, IDLE_R: 0, FREE: 0, UNREACH: 0, AUTHFAIL: 0, STALE: 0 };
       let staleCount = 0;
       for (const h of hosts) {
         c[h.state] = (c[h.state] ?? 0) + 1;

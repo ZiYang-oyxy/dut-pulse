@@ -55,6 +55,15 @@ def _stderr_preview(s: str, limit: int = 200) -> str:
     return s[:limit]
 
 
+# 鉴权失败的异常类名(asyncssh.PermissionDenied / 内建 PermissionError)。
+# 按类名匹配,不硬 import asyncssh —— FakeSshExecutor 注入同名异常即可命中。
+_AUTH_ERROR_NAMES: frozenset[str] = frozenset({"PermissionDenied", "PermissionError"})
+
+
+def _is_auth_error(e: BaseException) -> bool:
+    return any(c.__name__ in _AUTH_ERROR_NAMES for c in type(e).__mro__)
+
+
 async def _sample_one_inner(
     host: HostOut,
     executor: SshExecutor,
@@ -69,6 +78,7 @@ async def _sample_one_inner(
     raw = ""
     error: str | None = None
     reachable = True
+    auth_failed = False
     try:
         try:
             r = await asyncio.wait_for(
@@ -88,7 +98,13 @@ async def _sample_one_inner(
             error = f"ssh error: {type(e).__name__}: {e}"
         except Exception as e:  # noqa: BLE001 — collector must never raise
             reachable = False
-            error = f"ssh unexpected: {type(e).__name__}: {e}"
+            # 鉴权失败(密钥/账号问题)区别于网络失联:SSH 通但登录被拒。
+            # 按类名匹配,不硬依赖 asyncssh,便于 FakeSshExecutor 注入。
+            if _is_auth_error(e):
+                auth_failed = True
+                error = f"ssh auth: {type(e).__name__}: {e}"
+            else:
+                error = f"ssh unexpected: {type(e).__name__}: {e}"
         else:
             if r.exit_code != 0:
                 reachable = False
@@ -131,6 +147,7 @@ async def _sample_one_inner(
             last_login_ts=last_login_for_decision,
             now=ts,
             reachable=reachable,
+            auth_failed=auth_failed,
         )
 
         sample = SampleIn(

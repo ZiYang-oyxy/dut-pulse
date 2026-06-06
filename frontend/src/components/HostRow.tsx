@@ -23,6 +23,7 @@ const STATE_VAR: Record<State, string> = {
   IDLE_R: "var(--state-idle)",
   FREE: "var(--state-free)",
   UNREACH: "var(--state-unreach)",
+  AUTHFAIL: "var(--state-authfail)",
 };
 
 // 活跃状态桶 → 状态色点 class（NONE 无点）

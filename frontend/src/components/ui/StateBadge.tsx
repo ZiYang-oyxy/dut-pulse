@@ -12,6 +12,7 @@ const STATE_COLOR: Record<State, string> = {
   IDLE_R: "var(--state-idle)",
   FREE: "var(--state-free)",
   UNREACH: "var(--state-unreach)",
+  AUTHFAIL: "var(--state-authfail)",
 };
 
 const FG: Record<State, string> = {
@@ -20,6 +21,7 @@ const FG: Record<State, string> = {
   IDLE_R: "text-state-idle",
   FREE: "text-state-free",
   UNREACH: "text-fg-muted",
+  AUTHFAIL: "text-state-authfail",
 };
 
 export function StateBadge({ state, stale = false }: Props) {

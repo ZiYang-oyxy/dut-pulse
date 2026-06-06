@@ -18,6 +18,7 @@ const STATE_VAR: Record<State, string> = {
   IDLE_R: "var(--state-idle)",
   FREE: "var(--state-free)",
   UNREACH: "var(--state-unreach)",
+  AUTHFAIL: "var(--state-authfail)",
 };
 
 const MARK_GLYPH: Record<"hit" | "miss", string> = { hit: "✓", miss: "✗" };

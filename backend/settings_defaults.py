@@ -18,7 +18,7 @@ DEFAULTS: Final[dict[str, Any]] = {
     "stale_days": 7,  # int days, 长期闲置阈值
     # sampling
     "sample_interval_sec": 300,  # int seconds
-    "ssh_timeout_sec": 8,  # int seconds, 单机 SSH 上限
+    "ssh_timeout_sec": 15,  # int seconds, 单机 SSH 上限(8→15:慢但活着的机器一探即恢复)
     "ssh_concurrency": 64,  # int, 并发 collector 数(Phase1: 16→64)
     # retention
     "retention_days": 90,  # int days, samples 保留

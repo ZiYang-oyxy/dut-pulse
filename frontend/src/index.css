@@ -34,6 +34,7 @@
     --state-free: #00E0A4;
     --state-unreach: #51616A;
     --state-stale: #6F8087;
+    --state-authfail: #A78BFA;
   }
 
   html, body, #root {

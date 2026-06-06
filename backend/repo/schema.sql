@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS samples (
   top_user_from TEXT,
   raw_excerpt   TEXT,
   state         TEXT NOT NULL
-                CHECK (state IN ('BUSY','OCCUPIED','IDLE_R','FREE','UNREACH')),
+                CHECK (state IN ('BUSY','OCCUPIED','IDLE_R','FREE','UNREACH','AUTHFAIL')),
   error         TEXT,
   reasons_json  JSONB,
   PRIMARY KEY (id, ts)

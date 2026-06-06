@@ -6,7 +6,7 @@ import type { State } from "../types";
 import { STATE_INFO, STALE_INFO, stateDot } from "../lib/states";
 import { useClampedAnchor } from "../lib/useClampedAnchor";
 
-const STATES: State[] = ["BUSY", "OCCUPIED", "IDLE_R", "FREE", "UNREACH"];
+const STATES: State[] = ["BUSY", "OCCUPIED", "IDLE_R", "FREE", "UNREACH", "AUTHFAIL"];
 
 export function StateLegend() {
   const [open, setOpen] = useState(false);

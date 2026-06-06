@@ -8,7 +8,7 @@ describe("api client", () => {
       http.get("/api/summary", () =>
         HttpResponse.json({
           last_sample_ts: 1700000000,
-          counts: { BUSY: 1, OCCUPIED: 0, IDLE_R: 0, FREE: 4, UNREACH: 0, STALE: 0 },
+          counts: { BUSY: 1, OCCUPIED: 0, IDLE_R: 0, FREE: 4, UNREACH: 0, AUTHFAIL: 0, STALE: 0 },
           total: 5,
         }),
       ),

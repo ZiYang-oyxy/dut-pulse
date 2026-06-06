@@ -2,11 +2,11 @@
 
 > Real-time occupancy monitor for shared Linux hosts.
 
-DUT Pulse 是一个面向**共享 Linux 主机池**的实时占用监控工具:从一台中控机出发,worker 池并发 SSH 拉取每台目标机器的负载/会话/磁盘(连接复用、失联机指数退避),经 5 状态规则定级,写入 PostgreSQL + TimescaleDB,通过 Web UI 展示热力条。最初为芯片测试机(DUT,Device Under Test)场景开发,但适用于任何"一组人共用一组 Linux 服务器,需要看谁在用、什么时候空闲"的场合 —— FPGA 实验室、AI 训练机房、性能测试机池、CI runner 集群等。
+DUT Pulse 是一个面向**共享 Linux 主机池**的实时占用监控工具:从一台中控机出发,worker 池并发 SSH 拉取每台目标机器的负载/会话/磁盘(连接复用、失联机指数退避),经 6 状态规则定级,写入 PostgreSQL + TimescaleDB,通过 Web UI 展示热力条。最初为芯片测试机(DUT,Device Under Test)场景开发,但适用于任何"一组人共用一组 Linux 服务器,需要看谁在用、什么时候空闲"的场合 —— FPGA 实验室、AI 训练机房、性能测试机池、CI runner 集群等。
 
 **Highlights**:
 - 被监控机器**零安装**(只需 SSH 可达 + 一条普通用户 shell)
-- 5 状态语义:占用 / 在用 / 空跑 / 空闲 / 失联,见下方对照表
+- 6 状态语义:占用 / 在用 / 空跑 / 空闲 / 失联 / 鉴权失败,见下方对照表
 - **500+ 台规模可用**:asyncssh 连接池复用 + worker 池(默认 64 并发)+ 失联机指数退避
 - 持久层:PostgreSQL + TimescaleDB(`samples` hypertable + 自动保留/压缩);通过 `Repo` 协议封装,易于将来扩展其他后端
 - 读路径优化:`host_latest` 投影表(O(主机数) 主键查)+ API 分页 + 前端虚拟滚动
@@ -61,6 +61,7 @@ sudo -E bash scripts/install.sh
 | IDLE_R   | 空跑 | 蓝 | 在线 + load 高 + 没识别到用户活动(疑似系统任务,如 cron / apt 索引) |
 | FREE     | 空闲 | 绿 | 无活动 + load 低 |
 | UNREACH  | 失联 | 灰 | SSH 失败 / 超时 / 完全无信号 |
+| AUTHFAIL | 鉴权失败 | 紫 | SSH 通但登录被拒(密钥/账号问题,与网络失联区分) |
 | STALE    | 沉寂 | 虚线 | 距上次登录 > stale_days(叠加 flag,非独立状态) |
 
 > UI 中文名以 `frontend/src/lib/states.ts` 的 `STATE_INFO`(及主页"状态说明"弹层)为权威。
@@ -85,7 +86,7 @@ backend/
   backoff.py                失联机指数退避纯函数
   collector.py              单台/批量采集
   parser.py                 远端 stdout → 结构化字段
-  state_engine.py           5 状态判定纯函数
+  state_engine.py           6 状态判定纯函数
   cli.py                    管理 CLI(主机 / 配置 / dashboard / sample-now / prune)
 frontend/                   Vite + React 18 + TS
   src/pages/                3 页(/ /hosts/:id /settings)

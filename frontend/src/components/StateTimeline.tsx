@@ -24,6 +24,7 @@ const STATE_COLOR: Record<State, string> = {
   IDLE_R: "var(--state-idle)",
   FREE: "var(--state-free)",
   UNREACH: "var(--state-unreach)",
+  AUTHFAIL: "var(--state-authfail)",
 };
 
 // 中文星期/月份格式化:不依赖 Intl,避免 jsdom 跨 locale 漂移。
@@ -389,6 +390,10 @@ export function StateTimeline({
           <LegendSwatch
             color="var(--state-unreach)"
             label={stateLabel("UNREACH")}
+          />
+          <LegendSwatch
+            color="var(--state-authfail)"
+            label={stateLabel("AUTHFAIL")}
           />
         </div>
       )}

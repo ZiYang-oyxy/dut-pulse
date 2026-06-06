@@ -117,7 +117,10 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
                 _json.loads(stale_days_v) if isinstance(stale_days_v, str) else stale_days_v
             )
 
-        counts = {"BUSY": 0, "OCCUPIED": 0, "IDLE_R": 0, "FREE": 0, "UNREACH": 0, "STALE": 0}
+        counts = {
+            "BUSY": 0, "OCCUPIED": 0, "IDLE_R": 0, "FREE": 0,
+            "UNREACH": 0, "AUTHFAIL": 0, "STALE": 0,
+        }
         last_sample_ts: int | None = None
         for r in rows:
             counts[r["state"]] = counts.get(r["state"], 0) + 1
@@ -244,7 +247,7 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
             login_hm: dict[int, list[int]] = {}
             reboot_hm: dict[int, list[int]] = {}
             if host_ids:
-                PRIORITY = ["BUSY", "IDLE_R", "OCCUPIED", "FREE", "UNREACH"]
+                PRIORITY = ["BUSY", "IDLE_R", "OCCUPIED", "FREE", "AUTHFAIL", "UNREACH"]
                 prio_case = (
                     "CASE state "
                     + " ".join(f"WHEN '{s}' THEN {idx}" for idx, s in enumerate(PRIORITY))

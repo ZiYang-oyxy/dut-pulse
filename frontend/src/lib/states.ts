@@ -6,6 +6,7 @@ const BG: Record<State, string> = {
   IDLE_R: "bg-state-idle",
   FREE: "bg-state-free",
   UNREACH: "bg-state-unreach",
+  AUTHFAIL: "bg-state-authfail",
 };
 
 const TEXT: Record<State, string> = {
@@ -14,6 +15,7 @@ const TEXT: Record<State, string> = {
   IDLE_R: "text-state-idle",
   FREE: "text-state-free",
   UNREACH: "text-state-unreach",
+  AUTHFAIL: "text-state-authfail",
 };
 
 export interface StateInfo {
@@ -27,6 +29,7 @@ export const STATE_INFO: Record<State, StateInfo> = {
   IDLE_R: { label: "空跑", desc: "没人用却负载高,疑似系统任务(cron/apt)在空耗" },
   FREE: { label: "空闲", desc: "没人用、负载低——可以借" },
   UNREACH: { label: "失联", desc: "SSH 连不上 / 超时 / 无信号" },
+  AUTHFAIL: { label: "鉴权失败", desc: "SSH 通但登录被拒(密钥/账号问题)" },
 };
 
 export const STALE_INFO: StateInfo = {
@@ -41,6 +44,7 @@ const BADGE_BG: Record<State, string> = {
   IDLE_R: "bg-[rgba(56,189,248,.14)]",
   FREE: "bg-[rgba(16,185,129,.14)]",
   UNREACH: "bg-transparent",
+  AUTHFAIL: "bg-[rgba(167,139,250,.14)]",
 };
 
 const BADGE_BORDER: Record<State, string> = {
@@ -49,6 +53,7 @@ const BADGE_BORDER: Record<State, string> = {
   IDLE_R: "border border-[rgba(56,189,248,.30)]",
   FREE: "border border-[rgba(16,185,129,.30)]",
   UNREACH: "border border-dashed border-state-stale",
+  AUTHFAIL: "border border-[rgba(167,139,250,.30)]",
 };
 
 const BADGE_FG: Record<State, string> = {
@@ -57,6 +62,7 @@ const BADGE_FG: Record<State, string> = {
   IDLE_R: "text-sky-300",
   FREE: "text-emerald-300",
   UNREACH: "text-fg-muted",
+  AUTHFAIL: "text-violet-300",
 };
 
 const DOT: Record<State, string> = {
@@ -65,9 +71,10 @@ const DOT: Record<State, string> = {
   IDLE_R: "bg-state-idle",
   FREE: "bg-state-free",
   UNREACH: "bg-state-unreach",
+  AUTHFAIL: "bg-state-authfail",
 };
 
-export const PRIORITY: State[] = ["BUSY", "IDLE_R", "OCCUPIED", "FREE", "UNREACH"];
+export const PRIORITY: State[] = ["BUSY", "IDLE_R", "OCCUPIED", "FREE", "AUTHFAIL", "UNREACH"];
 
 export function stateBg(s: State): string { return BG[s]; }
 export function stateText(s: State): string { return TEXT[s]; }

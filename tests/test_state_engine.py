@@ -91,6 +91,17 @@ def test_unreach() -> None:
     assert d.state == "UNREACH"
 
 
+def test_authfail_takes_precedence_over_unreach() -> None:
+    # 鉴权失败时 reachable 也是 False(SSH 通但登录被拒),需先于 UNREACH 判定。
+    ps = _ps()
+    d = decide_state(
+        ps, config=CONFIG, last_login_ts=None, now=0,
+        reachable=False, auth_failed=True,
+    )
+    assert d.state == "AUTHFAIL"
+    assert any("AUTHFAIL" in r for r in d.reasons)
+
+
 def test_stale_true_after_threshold() -> None:
     ps = _ps(active_users=0, load_ratio=0.0)
     now = 30 * 86400

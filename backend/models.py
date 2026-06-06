@@ -9,7 +9,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-State = Literal["BUSY", "OCCUPIED", "IDLE_R", "FREE", "UNREACH"]
+State = Literal["BUSY", "OCCUPIED", "IDLE_R", "FREE", "UNREACH", "AUTHFAIL"]
 
 
 class HostIn(BaseModel):

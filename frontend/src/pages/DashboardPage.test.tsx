@@ -5,7 +5,7 @@ import App from "../App";
 
 const SUMMARY = {
   last_sample_ts: 1, total: 1,
-  counts: { BUSY: 0, OCCUPIED: 0, IDLE_R: 0, FREE: 1, UNREACH: 0, STALE: 0 },
+  counts: { BUSY: 0, OCCUPIED: 0, IDLE_R: 0, FREE: 1, UNREACH: 0, AUTHFAIL: 0, STALE: 0 },
 };
 
 beforeEach(() => {

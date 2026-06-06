@@ -189,6 +189,7 @@ _STATE_LABEL: dict[str, str] = {
     "IDLE_R": "空跑",
     "FREE": "空闲",
     "UNREACH": "失联",
+    "AUTHFAIL": "鉴权失败",
 }
 
 
@@ -202,6 +203,7 @@ _STATE_ANSI: dict[str, str] = {
     "IDLE_R": _fg(0x58, 0xD6, 0xFF),
     "FREE": _fg(0x00, 0xE0, 0xA4),
     "UNREACH": _fg(0x51, 0x61, 0x6A),
+    "AUTHFAIL": _fg(0xA7, 0x8B, 0xFA),
 }
 _STALE_ANSI = _fg(0x6F, 0x80, 0x87)
 _ANSI_RESET = "\x1b[0m"
@@ -234,6 +236,7 @@ def _state_block_rgb(s: str) -> tuple[int, int, int] | None:
         "IDLE_R": (0x58, 0xD6, 0xFF),
         "FREE": (0x00, 0xE0, 0xA4),
         "UNREACH": (0x51, 0x61, 0x6A),
+        "AUTHFAIL": (0xA7, 0x8B, 0xFA),
     }
     return rgb_map.get(s)
 
@@ -312,7 +315,8 @@ _STATE_PRIORITY: dict[str, int] = {
     "IDLE_R": 1,
     "OCCUPIED": 2,
     "FREE": 3,
-    "UNREACH": 4,
+    "AUTHFAIL": 4,
+    "UNREACH": 5,
 }
 
 

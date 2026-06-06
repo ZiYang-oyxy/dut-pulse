@@ -39,7 +39,7 @@ test("renders state counts from /api/summary (mixed)", async () => {
   server.use(http.get("/api/summary", () =>
     HttpResponse.json({
       last_sample_ts: 1, total: 25,
-      counts: { BUSY: 3, OCCUPIED: 7, IDLE_R: 2, FREE: 12, UNREACH: 1, STALE: 4 },
+      counts: { BUSY: 3, OCCUPIED: 7, IDLE_R: 2, FREE: 12, UNREACH: 1, AUTHFAIL: 0, STALE: 4 },
       heatmap_24h: ["FREE", "BUSY", "FREE", ...Array(21).fill("NONE")],
     }),
   ));
@@ -60,7 +60,7 @@ test("hides sparkline when heatmap_24h missing or all-empty (P1-7)", async () =>
   server.use(http.get("/api/summary", () =>
     HttpResponse.json({
       last_sample_ts: 1, total: 0,
-      counts: { BUSY: 0, OCCUPIED: 0, IDLE_R: 0, FREE: 0, UNREACH: 0, STALE: 0 },
+      counts: { BUSY: 0, OCCUPIED: 0, IDLE_R: 0, FREE: 0, UNREACH: 0, AUTHFAIL: 0, STALE: 0 },
     }),
   ));
   renderWithProviders(<SummaryStrip />);
@@ -74,7 +74,7 @@ test("hides chips with zero count", async () => {
   server.use(http.get("/api/summary", () =>
     HttpResponse.json({
       last_sample_ts: 1, total: 6,
-      counts: { BUSY: 0, OCCUPIED: 0, IDLE_R: 0, FREE: 6, UNREACH: 0, STALE: 0 },
+      counts: { BUSY: 0, OCCUPIED: 0, IDLE_R: 0, FREE: 6, UNREACH: 0, AUTHFAIL: 0, STALE: 0 },
     }),
   ));
   renderWithProviders(<SummaryStrip />);
@@ -91,7 +91,7 @@ test("renders all chips when all non-zero", async () => {
   server.use(http.get("/api/summary", () =>
     HttpResponse.json({
       last_sample_ts: 1, total: 18,
-      counts: { BUSY: 1, OCCUPIED: 2, IDLE_R: 3, FREE: 4, UNREACH: 5, STALE: 3 },
+      counts: { BUSY: 1, OCCUPIED: 2, IDLE_R: 3, FREE: 4, UNREACH: 5, AUTHFAIL: 0, STALE: 3 },
     }),
   ));
   renderWithProviders(<SummaryStrip />);
@@ -155,7 +155,7 @@ test("responsive: sparkline wrapper has hidden xl:block", async () => {
   server.use(http.get("/api/summary", () =>
     HttpResponse.json({
       last_sample_ts: 1, total: 3,
-      counts: { BUSY: 3, OCCUPIED: 0, IDLE_R: 0, FREE: 0, UNREACH: 0, STALE: 0 },
+      counts: { BUSY: 3, OCCUPIED: 0, IDLE_R: 0, FREE: 0, UNREACH: 0, AUTHFAIL: 0, STALE: 0 },
       heatmap_24h: ["BUSY", "BUSY", "FREE"],
     }),
   ));

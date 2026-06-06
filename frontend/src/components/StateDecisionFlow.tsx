@@ -7,6 +7,7 @@ const STATE_VAR: Record<State, string> = {
   IDLE_R: "var(--state-idle)",
   FREE: "var(--state-free)",
   UNREACH: "var(--state-unreach)",
+  AUTHFAIL: "var(--state-authfail)",
 };
 
 /* CSS 变量无法直接拼 16 进制 alpha，用 color-mix 生成半透明色 */

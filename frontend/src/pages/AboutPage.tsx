@@ -3,13 +3,14 @@ import type { State } from "../types";
 import { STATE_INFO, STALE_INFO, stateDot } from "../lib/states";
 import { StateDecisionFlow } from "../components/StateDecisionFlow";
 
-const STATES: State[] = ["BUSY", "OCCUPIED", "IDLE_R", "FREE", "UNREACH"];
+const STATES: State[] = ["BUSY", "OCCUPIED", "IDLE_R", "FREE", "UNREACH", "AUTHFAIL"];
 const COLOR_NAME: Record<State, string> = {
   BUSY: "红",
   OCCUPIED: "橙",
   IDLE_R: "蓝",
   FREE: "绿",
   UNREACH: "灰",
+  AUTHFAIL: "紫",
 };
 
 const EVIDENCE = [

@@ -81,6 +81,7 @@ def decide_state(
     last_login_ts: int | None,
     now: int,
     reachable: bool = True,
+    auth_failed: bool = False,
 ) -> StateDecision:
     reasons: list[str] = []
 
@@ -89,6 +90,11 @@ def decide_state(
     if last_login_ts is not None and now - last_login_ts > stale_days * 86400:
         stale = True
         reasons.append(f"no login for {(now - last_login_ts) // 86400}d ≥ {stale_days}d → STALE")
+
+    # 鉴权失败先于 unreachable 判定:SSH 通但登录被拒,与网络失联区分。
+    if auth_failed:
+        reasons.append("ssh auth denied → AUTHFAIL")
+        return StateDecision(state="AUTHFAIL", stale=stale, reasons=reasons)
 
     if not reachable:
         reasons.append("ssh unreachable → UNREACH")

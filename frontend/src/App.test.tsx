@@ -5,7 +5,7 @@ import App from "./App";
 
 const EMPTY_SUMMARY = {
   last_sample_ts: null,
-  counts: { BUSY: 0, OCCUPIED: 0, IDLE_R: 0, FREE: 0, UNREACH: 0, STALE: 0 },
+  counts: { BUSY: 0, OCCUPIED: 0, IDLE_R: 0, FREE: 0, UNREACH: 0, AUTHFAIL: 0, STALE: 0 },
   total: 0,
 };
 

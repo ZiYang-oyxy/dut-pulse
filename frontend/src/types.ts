@@ -1,4 +1,4 @@
-export type State = "BUSY" | "OCCUPIED" | "IDLE_R" | "FREE" | "UNREACH";
+export type State = "BUSY" | "OCCUPIED" | "IDLE_R" | "FREE" | "UNREACH" | "AUTHFAIL";
 export type Window = "24h" | "7d" | "30d";
 
 export interface SummaryCounts {
@@ -7,6 +7,7 @@ export interface SummaryCounts {
   IDLE_R: number;
   FREE: number;
   UNREACH: number;
+  AUTHFAIL: number;
   STALE: number;
 }
 

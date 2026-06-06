@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目概述
 
-DUT Pulse 是面向**共享 Linux 主机池**的实时占用监控工具(原型场景为芯片测试机 DUT,通用于任何"一组人共用一组 Linux 服务器"的场合)。中控机(FastAPI :28000)用 APScheduler 触发 tick → 入队 → 常驻 worker 池并发 SSH 拉取(`SshConnectionPool` 复用长连接),经解析后用 5 状态判定纯函数定级,通过 `Repo` 协议写入 **PostgreSQL + TimescaleDB**,前端(Vite + React 18 + 虚拟滚动)展示热力条。完整设计见 `docs/architecture.md`,README.md 含状态语义详表。
+DUT Pulse 是面向**共享 Linux 主机池**的实时占用监控工具(原型场景为芯片测试机 DUT,通用于任何"一组人共用一组 Linux 服务器"的场合)。中控机(FastAPI :28000)用 APScheduler 触发 tick → 入队 → 常驻 worker 池并发 SSH 拉取(`SshConnectionPool` 复用长连接),经解析后用 6 状态判定纯函数定级,通过 `Repo` 协议写入 **PostgreSQL + TimescaleDB**,前端(Vite + React 18 + 虚拟滚动)展示热力条。完整设计见 `docs/architecture.md`,README.md 含状态语义详表。
 
 > **持久层是 PG-only**(asyncpg + TimescaleDB)。SQLite 实现已彻底移除;`DUT_PULSE_DSN` 必须是 `postgres://...`。
 
@@ -81,7 +81,7 @@ APScheduler tick ──▶ 入队 normal_q          (Sample Now 走 priority_q)
 - **`backend/scheduler.py`** — tick 仅入队不阻塞;常驻 `_worker` 协程从 priority/normal 双队列取 host,并发上限 = `ssh_concurrency`。失联机用 `backend.backoff.next_due_ts` 指数退避(base × 2^k,封顶 1800s),恢复后立即清零。注册 daily prune;heatmap rollup 不再需要(PG 路径直接现算)。
 - **`backend/ssh_pool.py`** — `SshConnectionPool` 按 `(target, jump_target)` 复用 asyncssh 连接,坏连接(`ConnectionError`)自动 drop + 下次重建;每 key 一把 `asyncio.Lock` 防并发首建多条连接。
 - **`backend/ssh_runner.py`** — `SshExecutor` 是协议;生产 `AsyncSshExecutor(pooled=True)` 默认走 `SshConnectionPool`;测试注入 `FakeSshExecutor`。**测试 SSH 行为不要连真机**,用 fake。
-- **`backend/state_engine.py`** — `decide_state(...)` 是无副作用纯函数,5 状态判定逻辑全在此。改状态语义只动这里 + 对应测试。BUSY 的 load 触发是双段公式:`max(load_busy_min, load_busy_thr × nproc)`。状态 UI 中文名 / 颜色权威源在 `frontend/src/lib/states.ts` 的 `STATE_INFO`(BUSY=占用/红、OCCUPIED=在用/橙、IDLE_R=空跑/蓝、FREE=空闲/绿、UNREACH=失联/灰、STALE=沉寂/虚线);README 与此一致。
+- **`backend/state_engine.py`** — `decide_state(...)` 是无副作用纯函数,6 状态判定逻辑全在此。改状态语义只动这里 + 对应测试。BUSY 的 load 触发是双段公式:`max(load_busy_min, load_busy_thr × nproc)`。状态 UI 中文名 / 颜色权威源在 `frontend/src/lib/states.ts` 的 `STATE_INFO`(BUSY=占用/红、OCCUPIED=在用/橙、IDLE_R=空跑/蓝、FREE=空闲/绿、UNREACH=失联/灰、AUTHFAIL=鉴权失败/紫、STALE=沉寂/虚线);README 与此一致。
 - **`backend/collector.py`** — `sample_one` / `sample_many`,串起 ssh→parse→decide→写库;Repo 内部自动 commit,sample_many 用 semaphore 控制并发。fatal 兜底仍写一条 `state=UNREACH` 的 sample。
 - **`backend/settings_defaults.py`** — 阈值默认值。`load_busy_thr` / `load_busy_min` / `active_idle_min` / `stale_days` / `ssh_concurrency`(默 64)可在设置页热加载调整;`user_proc_cpu_pct` / `user_proc_rss_mib` 需直改 DB。
 

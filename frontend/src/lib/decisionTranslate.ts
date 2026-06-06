@@ -22,6 +22,7 @@ const STATE_HEADLINE: Record<State, string> = {
   IDLE_R: "没人用但负载在跑",
   FREE: "没人用且负载低",
   UNREACH: "无法判定",
+  AUTHFAIL: "SSH 通但登录被拒",
 };
 
 // 把后端 reason 里的浮点数字面量规范化为最多 2 位小数,
