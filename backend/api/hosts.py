@@ -35,6 +35,7 @@ from backend.api.schemas import (
 )
 from backend.db import (
     get_host,
+    get_host_latest_map,
     latest_login_ts,
     latest_sample,
     list_state_changes,
@@ -103,21 +104,11 @@ def list_hosts_endpoint(
         return HostListResponse(hosts=[])
 
     host_ids = [r["id"] for r in rows]
-    placeholders = ",".join("?" for _ in host_ids)
 
-    # latest sample 必须对全部候选 host 取(它是 state 过滤的依据;无 sample → UNREACH)。
-    # 这一步轻量:每 host 仅 1 行(rn=1)。真正重的 heatmap/vacancy/login 聚合放到 state
-    # 过滤之后,只对命中行(kept_ids)计算 —— 选 BUSY/UNREACH 等少状态时大幅减少扫描。
-    latest_samples_sql = f"""
-        WITH ranked AS (
-          SELECT *, ROW_NUMBER() OVER (PARTITION BY host_id ORDER BY ts DESC) AS rn
-          FROM samples WHERE host_id IN ({placeholders})
-        )
-        SELECT * FROM ranked WHERE rn = 1
-    """
-    sample_by_host = {
-        r["host_id"]: r for r in conn.execute(latest_samples_sql, host_ids).fetchall()
-    }
+    # 当前态从 host_latest 投影读 —— 主键查 O(主机数),不再做 ROW_NUMBER 全表窗口扫。
+    # 投影字段(state/load_5m/nproc/load_ratio/disk_root_pct/mem_used_pct/active_users/
+    # min_idle_sec/top_user/top_user_from)与 HostCurrent 构造所需一致。
+    sample_by_host = get_host_latest_map(conn, host_ids)
 
     # 先定每个候选 host 的当前状态,据此把 state 过滤下推:得到 kept_ids 后,
     # 后续聚合只跑这批,避免为最终被过滤掉的行白算 heatmap。

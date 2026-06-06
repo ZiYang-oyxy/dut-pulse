@@ -26,14 +26,10 @@ def get_summary(
 ) -> SummaryResponse:
     rows = conn.execute(
         """
-        WITH latest AS (
-          SELECT s.host_id, s.state, s.ts,
-                 ROW_NUMBER() OVER (PARTITION BY s.host_id ORDER BY s.ts DESC) AS rn
-          FROM samples s
-          JOIN hosts h ON h.id = s.host_id
-          WHERE h.enabled = 1
-        )
-        SELECT host_id, state, ts FROM latest WHERE rn = 1
+        SELECT hl.host_id, hl.state, hl.ts
+        FROM host_latest hl
+        JOIN hosts h ON h.id = hl.host_id
+        WHERE h.enabled = 1
         """
     ).fetchall()
 

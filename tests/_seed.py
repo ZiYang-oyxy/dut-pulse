@@ -14,6 +14,7 @@ from backend.db import (
     init_db,
     insert_sample,
     record_state_change,
+    upsert_host_latest,
     upsert_session,
 )
 from backend.models import HostIn, SampleIn
@@ -89,7 +90,27 @@ def seed_sample(
         state=state,  # type: ignore[arg-type]
         error=error,
     )
-    return insert_sample(conn, host_id, s)
+    sid = insert_sample(conn, host_id, s)
+    # Mirror collector behavior: keep host_latest projection in sync with the
+    # newest sample so summary/list endpoints (which read the projection) see
+    # this seeded state.
+    upsert_host_latest(
+        conn,
+        host_id,
+        ts=ts,
+        state=state,
+        reachable=reachable,
+        load_5m=load_5m,
+        nproc=nproc,
+        load_ratio=load_ratio,
+        disk_root_pct=disk_root_pct,
+        mem_used_pct=mem_used_pct,
+        active_users=active_users,
+        min_idle_sec=min_idle_sec,
+        top_user=top_user,
+        top_user_from=top_user_from,
+    )
+    return sid
 
 
 def seed_state_change(
