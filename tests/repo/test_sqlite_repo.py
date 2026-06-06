@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from backend.models import HostIn, HostPatch, SampleIn
 from backend.repo import make_repo
 from backend.repo.sqlite_repo import SqliteRepo
+from tests.repo._shared import assert_repo_roundtrip
 
 
 async def test_make_repo_returns_sqlite(tmp_path: Path) -> None:
@@ -26,6 +26,16 @@ def test_make_repo_unknown_scheme_raises() -> None:
 
 
 async def test_sqlite_repo_full_roundtrip(tmp_path: Path) -> None:
+    repo = make_repo(f"sqlite:///{tmp_path/'r.db'}")
+    await repo.init()
+    await assert_repo_roundtrip(repo)
+    await repo.close()
+
+
+async def test_sqlite_repo_legacy_assertions(tmp_path: Path) -> None:
+    """保留旧的 SQLite 专属断言 (prune 删数据等)。"""
+    from backend.models import HostIn, HostPatch, SampleIn
+
     repo = make_repo(f"sqlite:///{tmp_path/'r.db'}")
     await repo.init()
 

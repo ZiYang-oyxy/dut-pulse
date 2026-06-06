@@ -14,6 +14,8 @@ dependencies = [
   "pydantic>=2.5",
   "asyncssh>=2.14",
   "apscheduler>=3.10",
+  # Used by backend.repo.pg_repo (PG+TimescaleDB backend, optional at runtime).
+  "asyncpg>=0.29",
 ]
 
 [project.optional-dependencies]
@@ -45,3 +47,4 @@ ignore = ["E501"]
 
 [tool.setuptools.package-data]
 backend = ["schema.sql"]
+"backend.repo" = ["pg_schema.sql"]
