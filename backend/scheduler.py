@@ -1,16 +1,18 @@
-"""Scheduler — periodic ticks + priority queue + daily prune.
+"""Scheduler — periodic ticks + priority queue + worker pool + daily prune.
 
-Designed to be embedded in a FastAPI lifespan (plan-04). Public surface:
+Public surface:
 
     sched = Scheduler(db_path, executor)
     await sched.start()
     ...
     await sched.shutdown()
 
-For tests we expose the inner steps as awaitables:
-    await sched.tick_once()
+Test-friendly entry points:
+    await sched.start_workers(concurrency=N)   # 启动 worker 池(start() 会调用)
+    await sched.tick_once()                     # 把 enabled host 入队;返回入队数
     await sched.enqueue_priority(host_id)
-    await sched.drain_priority()
+    await sched.drain_priority()                # 兼容旧测试:同步消化优先队列
+    await sched.wait_idle()                     # 测试辅助:等所有队列+inflight 排空
 """
 
 from __future__ import annotations
@@ -55,11 +57,23 @@ class Scheduler:
         self._time = time_provider
         self._conn: sqlite3.Connection | None = None
         self._aps: AsyncIOScheduler | None = None
+        self._normal_q: asyncio.Queue[int] = asyncio.Queue()
         self._priority_q: asyncio.Queue[int] = asyncio.Queue()
+        self._inflight: set[int] = set()
+        self._workers: list[asyncio.Task[None]] = []
+        self._idle_event: asyncio.Event = asyncio.Event()
+        self._idle_event.set()
         self._tick_lock = asyncio.Lock()
         self._last_prune_ts: int = 0
         self._started = False
-        self._priority_task: asyncio.Task[None] | None = None
+
+    async def start_workers(self, *, concurrency: int) -> None:
+        if self._conn is None:
+            self._conn = init_db(self.db_path)
+        if self._workers:
+            return
+        for _ in range(concurrency):
+            self._workers.append(asyncio.create_task(self._worker()))
 
     async def start(self) -> None:
         if self._started:
@@ -67,6 +81,7 @@ class Scheduler:
         self._conn = init_db(self.db_path)
         cfg = get_all_settings(self._conn)
         interval = int(cfg["sample_interval_sec"])
+        await self.start_workers(concurrency=int(cfg.get("ssh_concurrency", 16)))
 
         self._aps = AsyncIOScheduler()
         self._aps.add_job(
@@ -87,7 +102,6 @@ class Scheduler:
             max_instances=1,
             id="prune",
         )
-        self._priority_task = asyncio.create_task(self._priority_worker())
         self._aps.start()
         self._started = True
         log.info(
@@ -97,18 +111,26 @@ class Scheduler:
         )
 
     async def shutdown(self) -> None:
-        if not self._started:
-            return
         if self._aps:
             self._aps.shutdown(wait=False)
-        if self._priority_task:
-            self._priority_task.cancel()
+            self._aps = None
+        for w in self._workers:
+            w.cancel()
+        for w in self._workers:
             try:
-                await self._priority_task
-            except asyncio.CancelledError:
+                await w
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
                 pass
+        self._workers.clear()
+        close = getattr(self.executor, "close", None)
+        if close is not None:
+            try:
+                await close()
+            except Exception:  # noqa: BLE001
+                log.exception("executor close error")
         if self._conn:
             self._conn.close()
+            self._conn = None
         self._started = False
         log.info("scheduler stopped")
 
@@ -116,15 +138,57 @@ class Scheduler:
         return await self._tick_job()
 
     async def enqueue_priority(self, host_id: int) -> None:
-        await self._priority_q.put(host_id)
+        if self._workers:
+            if host_id not in self._inflight:
+                self._inflight.add(host_id)
+            self._idle_event.clear()
+            self._priority_q.put_nowait(host_id)
+        else:
+            self._priority_q.put_nowait(host_id)
 
     async def drain_priority(self) -> int:
+        """兼容旧调用方:同步消化 priority 队列(workers 未启动时使用)。"""
         count = 0
         while not self._priority_q.empty():
             hid = self._priority_q.get_nowait()
             await self._priority_one(hid)
             count += 1
         return count
+
+    async def wait_idle(self) -> None:
+        await self._idle_event.wait()
+
+    async def _next_host(self) -> int:
+        while True:
+            if not self._priority_q.empty():
+                return self._priority_q.get_nowait()
+            try:
+                return await asyncio.wait_for(self._normal_q.get(), timeout=0.1)
+            except TimeoutError:
+                if not self._priority_q.empty():
+                    continue
+                return await self._normal_q.get()
+
+    async def _worker(self) -> None:
+        while True:
+            hid: int | None = None
+            try:
+                hid = await self._next_host()
+                self._idle_event.clear()
+                await self._priority_one(hid)
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                log.exception("worker error")
+            finally:
+                if hid is not None:
+                    self._inflight.discard(hid)
+                if (
+                    self._priority_q.empty()
+                    and self._normal_q.empty()
+                    and not self._inflight
+                ):
+                    self._idle_event.set()
 
     async def _tick_job(self) -> TickResult:
         if self._conn is None:
@@ -135,8 +199,20 @@ class Scheduler:
             hosts = list_hosts(self._conn, enabled_only=True)
             if not hosts:
                 return TickResult(sampled=0, elapsed_sec=0.0)
-            await sample_many(hosts, self.executor, self._conn, cfg, now=int(t0))
-            return TickResult(sampled=len(hosts), elapsed_sec=self._time() - t0)
+            if not self._workers:
+                # 旧路径(无 worker 池):保持同步语义,便于兼容旧测试。
+                await sample_many(hosts, self.executor, self._conn, cfg, now=int(t0))
+                return TickResult(sampled=len(hosts), elapsed_sec=self._time() - t0)
+            n = 0
+            for h in hosts:
+                if h.id in self._inflight:
+                    continue
+                self._inflight.add(h.id)
+                self._normal_q.put_nowait(h.id)
+                n += 1
+            if n:
+                self._idle_event.clear()
+            return TickResult(sampled=n, elapsed_sec=self._time() - t0)
 
     async def _priority_one(self, host_id: int) -> None:
         if self._conn is None:
@@ -146,16 +222,6 @@ class Scheduler:
             return
         cfg = get_all_settings(self._conn)
         await sample_one(host, self.executor, self._conn, cfg, now=int(self._time()))
-
-    async def _priority_worker(self) -> None:
-        while True:
-            try:
-                hid = await self._priority_q.get()
-                await self._priority_one(hid)
-            except asyncio.CancelledError:
-                raise
-            except Exception:  # noqa: BLE001
-                log.exception("priority worker error")
 
     async def _prune_job(self) -> dict[str, Any]:
         if self._conn is None:
