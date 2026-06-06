@@ -68,6 +68,7 @@ async def sample_one(
     config: dict[str, Any],
     *,
     now: int | None = None,
+    commit: bool = True,
 ) -> SampleResult:
     ts = int(now if now is not None else time.time())
     timeout = float(config.get("ssh_timeout_sec", 8))
@@ -158,7 +159,7 @@ async def sample_one(
         )
 
         prev = latest_sample(conn, host.id)
-        sample_id = insert_sample(conn, host.id, sample)
+        sample_id = insert_sample(conn, host.id, sample, commit=False)
 
         if prev is None or prev.state != decision.state:
             record_state_change(
@@ -168,6 +169,7 @@ async def sample_one(
                 from_state=None if prev is None else prev.state,
                 to_state=decision.state,
                 who=parsed.top_user,
+                commit=False,
             )
 
         for s in parsed.sessions:
@@ -179,10 +181,14 @@ async def sample_one(
                 tty=s.tty,
                 login_ts=s.login_ts,
                 logout_ts=s.logout_ts,
+                commit=False,
             )
 
         for b in parsed.boots:
-            upsert_boot(conn, host.id, b.boot_ts)
+            upsert_boot(conn, host.id, b.boot_ts, commit=False)
+
+        if commit:
+            conn.commit()
 
         return SampleResult(
             host_id=host.id,
@@ -225,6 +231,8 @@ async def sample_many(
 
     async def _one(h: HostOut) -> SampleResult:
         async with sem:
-            return await sample_one(h, executor, conn, config, now=now)
+            return await sample_one(h, executor, conn, config, now=now, commit=False)
 
-    return list(await asyncio.gather(*[_one(h) for h in hosts]))
+    results = list(await asyncio.gather(*[_one(h) for h in hosts]))
+    conn.commit()
+    return results

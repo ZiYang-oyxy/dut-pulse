@@ -228,37 +228,40 @@ def delete_host(conn: sqlite3.Connection, host_id: int) -> bool:
         return cur.rowcount > 0
 
 
-def insert_sample(conn: sqlite3.Connection, host_id: int, s: SampleIn) -> int:
-    with conn:
-        cur = conn.execute(
-            """
-            INSERT INTO samples(
-              host_id, ts, reachable, state, load_5m, nproc, load_ratio,
-              cpu_idle_pct, mem_used_pct, disk_root_pct, active_users, min_idle_sec,
-              top_user, top_user_from, raw_excerpt, error, reasons_json
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-            """,
-            (
-                host_id,
-                s.ts,
-                int(s.reachable),
-                s.state,
-                s.load_5m,
-                s.nproc,
-                s.load_ratio,
-                s.cpu_idle_pct,
-                s.mem_used_pct,
-                s.disk_root_pct,
-                s.active_users,
-                s.min_idle_sec,
-                s.top_user,
-                s.top_user_from,
-                s.raw_excerpt,
-                s.error,
-                json.dumps(s.reasons) if s.reasons else None,
-            ),
-        )
-        return int(cur.lastrowid or 0)
+def insert_sample(
+    conn: sqlite3.Connection, host_id: int, s: SampleIn, *, commit: bool = True
+) -> int:
+    cur = conn.execute(
+        """
+        INSERT INTO samples(
+          host_id, ts, reachable, state, load_5m, nproc, load_ratio,
+          cpu_idle_pct, mem_used_pct, disk_root_pct, active_users, min_idle_sec,
+          top_user, top_user_from, raw_excerpt, error, reasons_json
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        """,
+        (
+            host_id,
+            s.ts,
+            int(s.reachable),
+            s.state,
+            s.load_5m,
+            s.nproc,
+            s.load_ratio,
+            s.cpu_idle_pct,
+            s.mem_used_pct,
+            s.disk_root_pct,
+            s.active_users,
+            s.min_idle_sec,
+            s.top_user,
+            s.top_user_from,
+            s.raw_excerpt,
+            s.error,
+            json.dumps(s.reasons) if s.reasons else None,
+        ),
+    )
+    if commit:
+        conn.commit()
+    return int(cur.lastrowid or 0)
 
 
 def _row_to_sample(row: sqlite3.Row) -> SampleRow:
@@ -285,13 +288,16 @@ def record_state_change(
     from_state: str | None,
     to_state: str,
     who: str | None = None,
+    *,
+    commit: bool = True,
 ) -> int:
-    with conn:
-        cur = conn.execute(
-            "INSERT INTO state_changes(host_id, ts, from_state, to_state, who) VALUES(?,?,?,?,?)",
-            (host_id, ts, from_state, to_state, who),
-        )
-        return int(cur.lastrowid or 0)
+    cur = conn.execute(
+        "INSERT INTO state_changes(host_id, ts, from_state, to_state, who) VALUES(?,?,?,?,?)",
+        (host_id, ts, from_state, to_state, who),
+    )
+    if commit:
+        conn.commit()
+    return int(cur.lastrowid or 0)
 
 
 def list_state_changes(
@@ -319,28 +325,34 @@ def upsert_session(
     tty: str | None,
     login_ts: int,
     logout_ts: int | None,
+    *,
+    commit: bool = True,
 ) -> None:
-    with conn:
-        conn.execute(
-            """
-            INSERT INTO sessions(host_id, user, from_ip, tty, login_ts, logout_ts)
-            VALUES(?,?,?,?,?,?)
-            ON CONFLICT(host_id, user, tty, login_ts)
-            DO UPDATE SET
-              logout_ts = COALESCE(excluded.logout_ts, sessions.logout_ts),
-              from_ip   = COALESCE(excluded.from_ip,   sessions.from_ip)
-            """,
-            (host_id, user, from_ip, tty, login_ts, logout_ts),
-        )
+    conn.execute(
+        """
+        INSERT INTO sessions(host_id, user, from_ip, tty, login_ts, logout_ts)
+        VALUES(?,?,?,?,?,?)
+        ON CONFLICT(host_id, user, tty, login_ts)
+        DO UPDATE SET
+          logout_ts = COALESCE(excluded.logout_ts, sessions.logout_ts),
+          from_ip   = COALESCE(excluded.from_ip,   sessions.from_ip)
+        """,
+        (host_id, user, from_ip, tty, login_ts, logout_ts),
+    )
+    if commit:
+        conn.commit()
 
 
-def upsert_boot(conn: sqlite3.Connection, host_id: int, boot_ts: int) -> None:
-    with conn:
-        conn.execute(
-            "INSERT INTO boots(host_id, boot_ts) VALUES(?, ?) "
-            "ON CONFLICT(host_id, boot_ts) DO NOTHING",
-            (host_id, boot_ts),
-        )
+def upsert_boot(
+    conn: sqlite3.Connection, host_id: int, boot_ts: int, *, commit: bool = True
+) -> None:
+    conn.execute(
+        "INSERT INTO boots(host_id, boot_ts) VALUES(?, ?) "
+        "ON CONFLICT(host_id, boot_ts) DO NOTHING",
+        (host_id, boot_ts),
+    )
+    if commit:
+        conn.commit()
 
 
 def latest_login_ts(conn: sqlite3.Connection, host_id: int) -> int | None:

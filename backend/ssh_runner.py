@@ -113,8 +113,8 @@ def parse_target(target: str) -> tuple[str, str, int]:
 class AsyncSshExecutor:
     """asyncssh-based executor — production default.
 
-    For V1 we open a fresh connection per call. The semaphore in collector
-    keeps concurrency <= 16, so handshake cost is bounded.
+    With pooled=True (default) reuses one asyncssh connection per (target, jump_target);
+    pooled=False keeps the legacy fresh-connection-per-call path for fallback.
     """
 
     def __init__(
@@ -122,9 +122,19 @@ class AsyncSshExecutor:
         *,
         known_hosts: str | None = None,
         client_keys: list[str] | None = None,
+        pooled: bool = True,
+        connector: Any = None,
     ) -> None:
         self.known_hosts = known_hosts
         self.client_keys = client_keys
+        self._pool = None
+        if pooled:
+            from backend.ssh_pool import SshConnectionPool
+            self._pool = SshConnectionPool(connector=connector)
+
+    async def close(self) -> None:
+        if self._pool is not None:
+            await self._pool.close_all()
 
     def _connect_kwargs(self, target: str, timeout: float) -> dict[str, Any]:
         user, host, port = parse_target(target)
@@ -143,6 +153,20 @@ class AsyncSshExecutor:
         return kwargs
 
     async def run(
+        self,
+        target: str,
+        command: str,
+        *,
+        timeout: float,
+        jump_target: str | None = None,
+    ) -> SshResult:
+        if self._pool is not None:
+            return await self._pool.run(
+                target, command, timeout=timeout, jump_target=jump_target
+            )
+        return await self._run_fresh(target, command, timeout=timeout, jump_target=jump_target)
+
+    async def _run_fresh(
         self,
         target: str,
         command: str,
