@@ -1,0 +1,50 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+*.egg-info/
+.ruff_cache/
+
+# Node
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# TypeScript / Vite build artifacts
+*.tsbuildinfo
+frontend/vite.config.js
+frontend/vite.config.d.ts
+frontend/vitest.setup.js
+frontend/vitest.setup.d.ts
+frontend/src/**/*.js
+frontend/src/**/*.d.ts
+
+# Project runtime
+/var/
+*.sqlite
+*.sqlite-*
+*.db
+*.db-wal
+*.db-shm
+
+# Secrets — only .example variants may enter git
+.env
+.env.*
+!.env.*.example
+dut_hosts.txt
+dut_hosts*.txt
+!dut_hosts.example.txt
+
+# OS / IDE
+.DS_Store
+.idea/
+.vscode/
+
+# Claude Code / Superpowers / Playwright workspace artifacts
+.claude/worktrees/
+.playwright-cli/
+.playwright-mcp/
+.superpowers/

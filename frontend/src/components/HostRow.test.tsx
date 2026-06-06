@@ -1,0 +1,91 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { describe, expect, it } from "vitest";
+import { HostRow } from "./HostRow";
+import type { HostListItem } from "../types";
+
+const HOST: HostListItem = {
+  id: 1,
+  hostname: "h1",
+  ssh_target: "root@1",
+  category: null,
+  group: null,
+  tags: [],
+  state: "FREE",
+  stale: false,
+  current: {
+    load_ratio: null,
+    load_5m: null,
+    nproc: null,
+    active_users: null,
+    min_idle_sec: null,
+    top_user: null,
+    top_user_from: null,
+    disk_root_pct: null,
+    cpu_busy_pct: null,
+    mem_used_pct: null,
+    last_login_ts: null,
+  },
+  heatmap: ["FREE", "FREE", "FREE"],
+  vacancy_rate: 1,
+  login_heatmap: [0, 1, 2],
+  reboot_heatmap: [0, 0, 1],
+};
+
+function wrap(host: HostListItem) {
+  return render(
+    <MemoryRouter>
+      <table>
+        <tbody>
+          <HostRow host={host} window="24h" />
+        </tbody>
+      </table>
+    </MemoryRouter>,
+  );
+}
+
+describe("HostRow 三层布局", () => {
+  it("DOM 顺序:reboot → 活跃 → 登录", () => {
+    wrap(HOST);
+    const reboot = screen.getByTestId("freqbar-reboot-1");
+    const heat = screen.getByTestId("heatbar-1");
+    const login = screen.getByTestId("freqbar-login-1");
+    // reboot 在 heat 之前
+    expect(
+      reboot.compareDocumentPosition(heat) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // heat 在 login 之前
+    expect(
+      heat.compareDocumentPosition(login) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("hover reboot cell 弹出 '重启 N 次' tooltip", async () => {
+    const user = userEvent.setup();
+    wrap(HOST);
+    const rebootBar = screen.getByTestId("freqbar-reboot-1");
+    // 找到 reboot bar 内最后一个 cell(count=1)
+    const cells = rebootBar.querySelectorAll("[data-testid^='freqbar-reboot-1-cell-']");
+    expect(cells.length).toBe(3);
+    const lastCell = cells[cells.length - 1] as HTMLElement;
+    await user.hover(lastCell);
+    expect(await screen.findByText(/重启/)).toBeInTheDocument();
+    expect(screen.getByText(/1\s*次/)).toBeInTheDocument();
+  });
+
+  it("reboot_heatmap 为空数组时不渲染该条", () => {
+    wrap({ ...HOST, reboot_heatmap: [] });
+    expect(screen.queryByTestId("freqbar-reboot-1")).toBeNull();
+    // 但 login / activity 仍渲染
+    expect(screen.getByTestId("heatbar-1")).toBeInTheDocument();
+    expect(screen.getByTestId("freqbar-login-1")).toBeInTheDocument();
+  });
+
+  it("reboot_heatmap 缺失(undefined)不渲染该条", () => {
+    const noReboot = { ...HOST };
+    delete (noReboot as { reboot_heatmap?: number[] }).reboot_heatmap;
+    wrap(noReboot);
+    expect(screen.queryByTestId("freqbar-reboot-1")).toBeNull();
+  });
+});

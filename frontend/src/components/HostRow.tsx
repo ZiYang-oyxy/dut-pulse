@@ -1,0 +1,265 @@
+import { useNavigate } from "react-router-dom";
+import { memo, useState, useRef, type CSSProperties } from "react";
+import type { HostListItem, State, Window } from "../types";
+import { formatDuration, formatPct } from "../lib/format";
+import { vacancyColor, stateLabel, stateDot } from "../lib/states";
+import { formatBucketRange } from "../lib/bucketTime";
+import { Heatbar } from "./ui/Heatbar";
+import { FreqBar } from "./ui/FreqBar";
+import { StateBadge } from "./ui/StateBadge";
+import { EnergyBars } from "./ui/EnergyBars";
+import { CellTooltip, useCellTooltip } from "./ui/CellTooltip";
+
+interface Props {
+  host: HostListItem;
+  window: Window;
+}
+
+const STATE_VAR: Record<State, string> = {
+  BUSY: "var(--state-busy)",
+  OCCUPIED: "var(--state-occupied)",
+  IDLE_R: "var(--state-idle)",
+  FREE: "var(--state-free)",
+  UNREACH: "var(--state-unreach)",
+};
+
+// 活跃状态桶 → 状态色点 class（NONE 无点）
+function bucketDot(bucket: string): string | null {
+  if (bucket === "NONE") return null;
+  return stateDot(bucket as State);
+}
+
+// 活跃状态桶 → 中文名（NONE 显示无数据）
+function bucketStateName(bucket: string): string {
+  if (bucket === "NONE") return "无数据";
+  return stateLabel(bucket as State);
+}
+
+function CategoryChip({ value }: { value: string | null }) {
+  if (!value) return <span className="text-fg-subtle">—</span>;
+  return (
+    <span
+      data-testid="cell-category"
+      className="inline-block px-1.5 py-0.5 rounded-sm font-mono text-[11px]
+                 bg-surface-2 text-fg-muted"
+    >
+      {value}
+    </span>
+  );
+}
+
+function GroupChip({ value }: { value: string | null }) {
+  if (!value) return <span className="text-fg-subtle">—</span>;
+  return (
+    <span
+      data-testid="cell-group"
+      className="inline-block px-1.5 py-0.5 rounded-sm font-mono text-[11px]
+                 bg-[rgba(108,155,210,.12)] border border-[rgba(108,155,210,.35)] text-[#A8C4E8]"
+    >
+      {value}
+    </span>
+  );
+}
+
+const TAG_DISPLAY_LIMIT = 3;
+
+function TagsCell({ tags }: { tags: string[] }) {
+  const [tip, setTip] = useState<{ x: number; y: number } | null>(null);
+  const ref = useRef<HTMLSpanElement>(null);
+  if (tags.length === 0) return <span className="text-fg-subtle">—</span>;
+  const head = tags.slice(0, TAG_DISPLAY_LIMIT);
+  const overflow = tags.length - head.length;
+  return (
+    <span ref={ref} data-testid="cell-tags" className="inline-flex flex-wrap items-center gap-1">
+      {head.map((t) => (
+        <span
+          key={t}
+          className="font-mono text-[10px] text-fg-muted px-1 py-px rounded-sm bg-surface-2"
+        >
+          #{t}
+        </span>
+      ))}
+      {overflow > 0 && (
+        <span
+          data-testid="cell-tags-more"
+          onMouseEnter={(e) => {
+            const r = (e.target as HTMLElement).getBoundingClientRect();
+            setTip({ x: r.left, y: r.bottom + 4 });
+          }}
+          onMouseLeave={() => setTip(null)}
+          className="font-mono text-[10px] text-fg-subtle cursor-help"
+        >
+          +{overflow}
+        </span>
+      )}
+      {tip && (
+        <span
+          role="tooltip"
+          style={{ position: "fixed", left: tip.x, top: tip.y }}
+          className="z-[100] rounded-md border border-border bg-surface-2 px-2 py-1
+                     text-[11px] font-mono text-fg shadow-panel max-w-[240px] break-words pointer-events-none"
+        >
+          {tags.join(" · ")}
+        </span>
+      )}
+    </span>
+  );
+}
+
+// React.memo：30s 轮询 / 过滤切换 / 别的行 hover 触发 HostTable 重渲时，
+// props 浅比较短路 —— host 引用未变(react-query 数据稳定)的行不再 reconcile，
+// 整棵子树(StateBadge/EnergyBars/Heatbar/FreqBar/Chip…)随之跳过。
+// 行自身 hover 改的是内部 useCellTooltip state，仍会(也只会)重渲当前行。
+export const HostRow = memo(function HostRow({ host, window: win }: Props) {
+  const nav = useNavigate();
+  const { tip, show, hide } = useCellTooltip();
+  const c = host.current;
+  // 「活跃来源」列(P2-11):top_user 是当前最活跃用户,top_user_from 是其来源 IP,
+  // active_users 是当前活跃用户总数。展示格式 `user@ip ×N`,N 仅在 ≥2 时显示,避免
+  // active_users=1 时多余的 ×1。无 top_user 时回退到 `—`(覆盖 UNREACH / 空闲场景)。
+  const userCell = c.top_user
+    ? `${c.top_user}${c.top_user_from ? "@" + c.top_user_from : ""}` +
+      (c.active_users != null && c.active_users >= 2 ? ` ×${c.active_users}` : "")
+    : "—";
+  const ipCell = host.ssh_target.includes("@")
+    ? host.ssh_target.split("@", 2)[1]
+    : host.ssh_target;
+  const fade = host.state === "UNREACH" || host.stale;
+
+  function open() {
+    nav(`/hosts/${host.id}`);
+  }
+
+  const rowStyle: CSSProperties & Record<"--state-color", string> = {
+    "--state-color": STATE_VAR[host.state],
+  };
+
+  return (
+    <tr
+      data-testid={`host-row-${host.id}`}
+      tabIndex={0}
+      onClick={open}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") open();
+      }}
+      style={rowStyle}
+      className="cursor-pointer outline-none group/row
+                 odd:bg-transparent even:bg-[var(--row-stripe)]
+                 hover:!bg-[var(--row-hover)]
+                 focus-visible:ring-1 focus-visible:ring-accent/40 focus-visible:ring-inset
+                 transition-colors"
+    >
+      <td
+        className="relative px-3 py-1.5 font-mono text-sm
+                   before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-[2px]
+                   before:bg-[var(--state-color)] before:rounded-full
+                   group-hover/row:before:w-[3px]
+                   group-hover/row:before:shadow-[0_0_10px_var(--state-color)]
+                   group-hover/row:before:transition-all"
+      >
+        {host.hostname}
+      </td>
+      <td className="px-3 py-1.5 font-mono text-sm text-fg-muted">{ipCell}</td>
+      <td className="px-3 py-1.5"><StateBadge state={host.state} stale={host.stale} /></td>
+      <td className="px-3 py-1.5 text-sm text-right tabular-nums">{formatDuration(c.min_idle_sec)}</td>
+      <td className="px-3 py-1.5 text-sm text-fg-muted">{userCell}</td>
+      <td className="px-3 py-1.5"><CategoryChip value={host.category} /></td>
+      <td className="px-3 py-1.5"><GroupChip value={host.group} /></td>
+      <td className="px-3 py-1.5"><TagsCell tags={host.tags} /></td>
+      <td className="px-3 py-1.5">
+        <EnergyBars
+          cpu={c.cpu_busy_pct}
+          mem={c.mem_used_pct}
+          disk={c.disk_root_pct}
+          testId={`res-${host.id}`}
+        />
+      </td>
+      <td className="px-3 py-1.5 text-sm text-right tabular-nums font-semibold">
+        {host.vacancy_rate != null ? (
+          <span
+            data-testid={`vacancy-${host.id}`}
+            data-vacancy={host.vacancy_rate.toFixed(3)}
+            style={{ color: vacancyColor(host.vacancy_rate) }}
+          >
+            {formatPct(host.vacancy_rate)}
+          </span>
+        ) : (
+          <span data-testid={`vacancy-${host.id}`} className="text-fg-subtle">
+            —
+          </span>
+        )}
+      </td>
+      <td className="px-3 py-1.5 w-64">
+        <div className={fade ? "opacity-40" : ""}>
+          <FreqBar
+            testId={`freqbar-reboot-${host.id}`}
+            counts={host.reboot_heatmap ?? []}
+            variant="reboot"
+            className="mb-[3px]"
+            onCellEnter={(rect, idx, count) =>
+              show(
+                rect,
+                <span className="flex flex-col gap-0.5">
+                  <span className="text-fg-muted">
+                    {formatBucketRange(win, (host.reboot_heatmap ?? []).length, idx)}
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="text-fg-subtle">重启</span>
+                    <span className="text-fg">{count} 次</span>
+                  </span>
+                </span>,
+              )
+            }
+            onCellLeave={hide}
+          />
+          <Heatbar
+            testId={`heatbar-${host.id}`}
+            buckets={host.heatmap}
+            onCellEnter={(rect, idx, state) =>
+              show(
+                rect,
+                <span className="flex flex-col gap-0.5">
+                  <span className="text-fg-muted">
+                    {formatBucketRange(win, host.heatmap.length, idx)}
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="text-fg-subtle">活跃</span>
+                    {bucketDot(state) && (
+                      <span
+                        className={`inline-block h-1.5 w-1.5 rounded-full ${bucketDot(state)}`}
+                      />
+                    )}
+                    <span className="text-fg">{bucketStateName(state)}</span>
+                  </span>
+                </span>,
+              )
+            }
+            onCellLeave={hide}
+          />
+          <FreqBar
+            testId={`freqbar-login-${host.id}`}
+            counts={host.login_heatmap ?? []}
+            className="mt-[3px]"
+            onCellEnter={(rect, idx, count) =>
+              show(
+                rect,
+                <span className="flex flex-col gap-0.5">
+                  <span className="text-fg-muted">
+                    {formatBucketRange(win, (host.login_heatmap ?? []).length, idx)}
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="text-fg-subtle">登录</span>
+                    <span className="text-fg">{count} 次</span>
+                  </span>
+                </span>,
+              )
+            }
+            onCellLeave={hide}
+          />
+        </div>
+        {/* portal 渲染到 body，放在 td 内仅为符合 tr>td 结构合法性 */}
+        <CellTooltip tip={tip} />
+      </td>
+    </tr>
+  );
+});

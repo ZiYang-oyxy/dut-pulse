@@ -1,0 +1,230 @@
+"""Collector — runs one aggregated SSH command per host, parses, classifies, persists.
+
+`AGG_CMD` matches the script in spec §4.3. We deliberately do NOT read settings
+inside this function; pass `config` snapshot so a tick is internally consistent.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import sqlite3
+import time
+import traceback
+from dataclasses import dataclass
+from typing import Any
+
+from backend.db import (
+    insert_sample,
+    latest_login_ts,
+    latest_sample,
+    record_state_change,
+    upsert_boot,
+    upsert_session,
+)
+from backend.models import HostOut, SampleIn, State
+from backend.parser import ParsedSample, parse_all
+from backend.ssh_runner import SshExecutor
+from backend.state_engine import decide_state
+
+log = logging.getLogger("dut_pulse.collector")
+
+AGG_CMD: str = (
+    'echo "===HOST==="; hostname; '
+    'echo "===UPTIME==="; uptime; '
+    'echo "===NPROC==="; nproc; '
+    'echo "===WHO==="; who; '
+    'echo "===W==="; w -h; '
+    'echo "===DF==="; df -P /; '
+    'echo "===MEM==="; free -m | head -2; '
+    'echo "===LAST==="; last -F -n 200; '
+    'echo "===PSF==="; '
+    "ps -eo pid,ppid,stat,tty,user,pcpu,rss,comm --no-headers 2>/dev/null; "
+    'echo "===TMUX==="; '
+    '{ tmux ls 2>/dev/null; screen -ls 2>/dev/null | grep -E "Detached|Attached"; } || true; '
+    'echo "===END==="'
+)
+
+
+@dataclass(slots=True)
+class SampleResult:
+    host_id: int
+    state: State
+    stale: bool
+    sample_id: int
+    reasons: list[str]
+    error: str | None
+
+
+def _stderr_preview(s: str, limit: int = 200) -> str:
+    s = (s or "").strip().replace("\n", " | ")
+    return s[:limit]
+
+
+async def sample_one(
+    host: HostOut,
+    executor: SshExecutor,
+    conn: sqlite3.Connection,
+    config: dict[str, Any],
+    *,
+    now: int | None = None,
+) -> SampleResult:
+    ts = int(now if now is not None else time.time())
+    timeout = float(config.get("ssh_timeout_sec", 8))
+
+    raw = ""
+    error: str | None = None
+    reachable = True
+    try:
+        try:
+            r = await asyncio.wait_for(
+                executor.run(
+                    host.ssh_target,
+                    AGG_CMD,
+                    timeout=timeout,
+                    jump_target=host.jump_target,
+                ),
+                timeout=timeout + 1.0,
+            )
+        except TimeoutError:
+            reachable = False
+            error = f"ssh timeout > {timeout}s"
+        except (ConnectionError, OSError) as e:
+            reachable = False
+            error = f"ssh error: {type(e).__name__}: {e}"
+        except Exception as e:  # noqa: BLE001 — collector must never raise
+            reachable = False
+            error = f"ssh unexpected: {type(e).__name__}: {e}"
+        else:
+            if r.exit_code != 0:
+                reachable = False
+                error = f"exit={r.exit_code}; {_stderr_preview(r.stderr)}"
+            raw = r.stdout
+
+        try:
+            parsed = parse_all(raw)
+        except Exception as e:  # noqa: BLE001
+            log.exception("parse_all crashed for %s", host.ssh_target)
+            reachable = False
+            error = (error or "") + f" | parse crash: {e}"
+            parsed = ParsedSample(
+                hostname=None,
+                load_5m=None,
+                nproc=None,
+                load_ratio=None,
+                disk_root_pct=None,
+                mem_used_pct=None,
+                active_users=0,
+                min_idle_sec=None,
+                top_user=None,
+                top_user_from=None,
+                sessions=[],
+                raw_excerpt=raw[:4096],
+                errors=["parse crash"],
+            )
+
+        last_login_persisted = latest_login_ts(conn, host.id)
+        max_in_parsed = max((s.login_ts for s in parsed.sessions), default=None)
+        last_login_for_decision = last_login_persisted
+        if max_in_parsed is not None and (
+            last_login_persisted is None or max_in_parsed > last_login_persisted
+        ):
+            last_login_for_decision = max_in_parsed
+
+        decision = decide_state(
+            parsed,
+            config=config,
+            last_login_ts=last_login_for_decision,
+            now=ts,
+            reachable=reachable,
+        )
+
+        sample = SampleIn(
+            ts=ts,
+            reachable=reachable,
+            state=decision.state,
+            load_5m=parsed.load_5m,
+            nproc=parsed.nproc,
+            load_ratio=parsed.load_ratio,
+            mem_used_pct=parsed.mem_used_pct,
+            disk_root_pct=parsed.disk_root_pct,
+            active_users=parsed.active_users,
+            min_idle_sec=parsed.min_idle_sec,
+            top_user=parsed.top_user,
+            top_user_from=parsed.top_user_from,
+            raw_excerpt=parsed.raw_excerpt or None,
+            error=(error or None) if not reachable else None,
+            reasons=decision.reasons,
+        )
+
+        prev = latest_sample(conn, host.id)
+        sample_id = insert_sample(conn, host.id, sample)
+
+        if prev is None or prev.state != decision.state:
+            record_state_change(
+                conn,
+                host.id,
+                ts,
+                from_state=None if prev is None else prev.state,
+                to_state=decision.state,
+                who=parsed.top_user,
+            )
+
+        for s in parsed.sessions:
+            upsert_session(
+                conn,
+                host.id,
+                user=s.user,
+                from_ip=s.from_ip,
+                tty=s.tty,
+                login_ts=s.login_ts,
+                logout_ts=s.logout_ts,
+            )
+
+        for b in parsed.boots:
+            upsert_boot(conn, host.id, b.boot_ts)
+
+        return SampleResult(
+            host_id=host.id,
+            state=decision.state,
+            stale=decision.stale,
+            sample_id=sample_id,
+            reasons=decision.reasons,
+            error=error,
+        )
+
+    except Exception as e:  # noqa: BLE001 — last-line guarantee
+        log.error("sample_one fatal for %s: %s\n%s", host.ssh_target, e, traceback.format_exc())
+        sample = SampleIn(
+            ts=ts,
+            reachable=False,
+            state="UNREACH",
+            error=f"fatal: {e}",
+            reasons=[f"fatal: {e}"],
+        )
+        sid = insert_sample(conn, host.id, sample)
+        return SampleResult(
+            host_id=host.id,
+            state="UNREACH",
+            stale=False,
+            sample_id=sid,
+            reasons=[f"fatal: {e}"],
+            error=str(e),
+        )
+
+
+async def sample_many(
+    hosts: list[HostOut],
+    executor: SshExecutor,
+    conn: sqlite3.Connection,
+    config: dict[str, Any],
+    *,
+    now: int | None = None,
+) -> list[SampleResult]:
+    sem = asyncio.Semaphore(int(config.get("ssh_concurrency", 16)))
+
+    async def _one(h: HostOut) -> SampleResult:
+        async with sem:
+            return await sample_one(h, executor, conn, config, now=now)
+
+    return list(await asyncio.gather(*[_one(h) for h in hosts]))

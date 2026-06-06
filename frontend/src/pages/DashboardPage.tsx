@@ -1,0 +1,65 @@
+import { useMemo } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
+import { ApiError, getFacets, listHosts } from "../lib/api";
+import { paramsFromSearch } from "../lib/filters";
+import { FilterBar } from "../components/FilterBar";
+import { HostTable } from "../components/HostTable";
+import { ErrorBanner } from "../components/ui/ErrorBanner";
+import type { MultiSelectOption } from "../components/ui/MultiSelect";
+
+function toOptions(values: string[]): MultiSelectOption[] {
+  return values.map((v) => ({ value: v, label: v }));
+}
+
+export default function DashboardPage() {
+  const [sp] = useSearchParams();
+  const params = paramsFromSearch(sp);
+
+  const q = useQuery({
+    queryKey: ["hosts", params],
+    queryFn: () => listHosts(params),
+    refetchInterval: 30_000,
+    // 切换过滤时保留旧数据,避免「闪屏」—— 否则新 queryKey 第一次取数时
+    // isLoading=true,会瞬间渲染空表再恢复。
+    placeholderData: keepPreviousData,
+  });
+
+  // facets 与过滤解耦 —— 始终是全集,避免选了一个值后其他选项消失。
+  const facetsQ = useQuery({
+    queryKey: ["facets"],
+    queryFn: getFacets,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+  });
+  const facets = facetsQ.data ?? { categories: [], groups: [], tags: [] };
+
+  const categoryOptions = useMemo(() => toOptions(facets.categories), [facets.categories]);
+  const groupOptions = useMemo(() => toOptions(facets.groups), [facets.groups]);
+  const tagOptions = useMemo(() => toOptions(facets.tags), [facets.tags]);
+
+  return (
+    <div data-testid="page-dashboard" className="space-y-4">
+      <FilterBar
+        categoryOptions={categoryOptions}
+        groupOptions={groupOptions}
+        tagOptions={tagOptions}
+      />
+      {q.isError && (
+        <ErrorBanner
+          message={
+            q.error instanceof ApiError
+              ? `hosts api ${q.error.status}`
+              : (q.error as Error).message
+          }
+          onRetry={() => q.refetch()}
+        />
+      )}
+      {q.isLoading ? (
+        <HostTable hosts={[]} loading />
+      ) : q.data ? (
+        <HostTable hosts={q.data.hosts} />
+      ) : null}
+    </div>
+  );
+}

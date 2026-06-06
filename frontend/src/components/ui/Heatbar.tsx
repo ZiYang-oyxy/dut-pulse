@@ -1,0 +1,91 @@
+import type { MouseEvent } from "react";
+import { bucketBg } from "../../lib/states";
+import type { State } from "../../types";
+import { stateLabel } from "../../lib/states";
+
+const STATE_KEYS: State[] = ["BUSY", "OCCUPIED", "IDLE_R", "FREE", "UNREACH"];
+
+function bucketLabel(b: string): string {
+  if (b === "NONE") return "—";
+  if ((STATE_KEYS as string[]).includes(b)) return stateLabel(b as State);
+  return b;
+}
+
+interface Props {
+  buckets: string[];
+  ariaLabel?: string;
+  testId?: string;
+  /** 逐桶悬停回调（零延迟富信息浮层）。idx 为原始 heatmap 索引（已含 skipped）。 */
+  onCellEnter?: (rect: DOMRect, idx: number, state: string) => void;
+  onCellLeave?: () => void;
+}
+
+export function Heatbar({
+  buckets,
+  ariaLabel = "state heatmap",
+  testId,
+  onCellEnter,
+  onCellLeave,
+}: Props) {
+  // 大量前导 NONE(从未上报)会让热力条几乎全灰、淹没尾部真实状态。
+  // 当全部都是 NONE 时仍渲染整条灰色作为"无数据"提示;否则只渲染从首个非 NONE
+  // 段起的尾部,保留底色作为"空白"的占位。
+  const firstReal = buckets.findIndex((b) => b !== "NONE");
+  const visible = firstReal < 0 ? buckets : buckets.slice(firstReal);
+  const skipped = firstReal < 0 ? 0 : firstReal;
+  const cellTestIdPrefix = testId ?? "heatbar";
+
+  // 事件委托:容器级单个 onMouseOver/onMouseLeave 取代 per-cell 闭包。
+  // 桶可达 N×84,逐桶挂 listener + 闭包在 N>500 台时显著拖慢首屏与重渲;
+  // 委托后 listener 恒为 2 个,cell 仅是无 handler 的静态 DOM。
+  // idx/state 经 data-* 透传,避免闭包捕获 buckets。
+  function handleOver(e: MouseEvent<HTMLDivElement>) {
+    if (!onCellEnter) return;
+    const cell = (e.target as HTMLElement).closest<HTMLElement>("[data-idx]");
+    if (!cell) return;
+    onCellEnter(
+      cell.getBoundingClientRect(),
+      Number(cell.dataset.idx),
+      cell.dataset.state ?? "NONE",
+    );
+  }
+
+  return (
+    <div
+      role="img"
+      aria-label={ariaLabel}
+      data-testid={testId ?? "heatbar"}
+      data-len={buckets.length}
+      data-skipped={skipped}
+      className="flex items-stretch h-[18px] rounded-[3px] overflow-hidden bg-border/60 gap-[2px] w-full"
+      onMouseOver={onCellEnter ? handleOver : undefined}
+      onMouseLeave={onCellEnter ? onCellLeave : undefined}
+    >
+      {skipped > 0 && (
+        <div
+          aria-hidden="true"
+          className="bg-border/30"
+          style={{ flex: skipped }}
+          title="无数据"
+        />
+      )}
+      {visible.map((b, i) => (
+        <div
+          key={i + skipped}
+          data-testid={`${cellTestIdPrefix}-cell-${i + skipped}`}
+          data-state={b}
+          data-idx={i + skipped}
+          className={`relative flex-1 group ${bucketBg(b)}`}
+          // 无回调时退化为原生 title 兜底,保持既有行为;
+          // 有回调时由容器级委托统一处理,cell 不再各自挂 handler/title。
+          title={onCellEnter ? undefined : bucketLabel(b)}
+        >
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-accent opacity-0 group-hover:opacity-100 shadow-[0_0_6px_var(--accent)] transition-opacity"
+          />
+        </div>
+      ))}
+    </div>
+  );
+}

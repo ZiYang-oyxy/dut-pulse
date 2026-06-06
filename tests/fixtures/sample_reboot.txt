@@ -1,0 +1,22 @@
+===HOST===
+h1
+===UPTIME===
+ 10:00:00 up 1 day,  0 users,  load average: 0.10, 0.20, 0.30
+===NPROC===
+4
+===WHO===
+
+===W===
+
+===DF===
+Filesystem     1024-blocks  Used Available Capacity Mounted on
+/dev/sda1         100000 50000     50000      50% /
+===MEM===
+              total        used        free
+Mem:           1024         512         512
+===LAST===
+alice    pts/0        192.0.2.1         Sun Jun  1 10:00:00 2026 - Sun Jun  1 11:00:00 2026
+reboot   system boot  6.1.0-amd64      Sun Jun  1 09:30:00 2026 - still running
+===PSF===
+===TMUX===
+===END===

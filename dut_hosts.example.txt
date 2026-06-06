@@ -1,0 +1,5 @@
+# Host inventory template — copy to dut_hosts.txt and fill real values.
+# dut_hosts.txt is gitignored. Strongly prefer SSH-key auth (see scripts/setup_dut_keys.sh) — never put passwords in any file.
+# Format: <hostname>  <ssh_target>           <category>  <group>
+host-01           root@192.0.2.10        lab         pool-a
+host-02           root@192.0.2.11        lab         pool-a

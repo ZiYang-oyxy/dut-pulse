@@ -1,0 +1,147 @@
+export type State = "BUSY" | "OCCUPIED" | "IDLE_R" | "FREE" | "UNREACH";
+export type Window = "24h" | "7d" | "30d";
+
+export interface SummaryCounts {
+  BUSY: number;
+  OCCUPIED: number;
+  IDLE_R: number;
+  FREE: number;
+  UNREACH: number;
+  STALE: number;
+}
+
+export interface SummaryResponse {
+  last_sample_ts: number | null;
+  counts: SummaryCounts;
+  total: number;
+}
+
+export interface HostCurrent {
+  load_ratio: number | null;
+  load_5m: number | null;
+  nproc: number | null;
+  active_users: number | null;
+  min_idle_sec: number | null;
+  top_user: string | null;
+  top_user_from: string | null;
+  disk_root_pct: number | null;
+  cpu_busy_pct: number | null;
+  mem_used_pct: number | null;
+  last_login_ts: number | null;
+}
+
+export interface HostListItem {
+  id: number;
+  hostname: string;
+  ssh_target: string;
+  jump_target?: string | null;
+  category: string | null;
+  group: string | null;
+  tags: string[];
+  state: State;
+  stale: boolean;
+  current: HostCurrent;
+  heatmap: string[];
+  vacancy_rate: number | null;
+  login_heatmap: number[];
+  reboot_heatmap?: number[];
+}
+
+export interface HostListResponse {
+  hosts: HostListItem[];
+}
+
+export interface HostInfo {
+  id: number;
+  hostname: string;
+  ssh_target: string;
+  jump_target?: string | null;
+  category: string | null;
+  group: string | null;
+  tags: string[];
+  enabled: boolean;
+  notes: string | null;
+  state: State;
+  stale: boolean;
+}
+
+export interface HostKpi {
+  load_ratio: number | null;
+  load_5m: number | null;
+  nproc: number | null;
+  active_users: number | null;
+  min_idle_sec: number | null;
+  disk_root_pct: number | null;
+  disk_root_free_gb: number | null;
+  cpu_busy_pct: number | null;
+  mem_used_pct: number | null;
+  users_7d: number;
+  logins_7d: number;
+}
+
+export interface TimelineSegment {
+  ts: number;
+  state: State;
+  duration_sec: number;
+}
+
+export interface SessionItem {
+  user: string;
+  from_ip: string | null;
+  login_ts: number;
+  logout_ts: number | null;
+  duration_sec: number;
+  alive: boolean;
+}
+
+export interface HostDetail {
+  host: HostInfo;
+  kpi: HostKpi;
+  reasons?: string[];
+  timeline: TimelineSegment[];
+  sessions: SessionItem[];
+}
+
+export interface Settings {
+  load_busy_thr: number;
+  active_idle_min: number;
+  stale_days: number;
+  sample_interval_sec: number;
+  ssh_timeout_sec: number;
+  ssh_concurrency: number;
+  retention_days: number;
+  raw_excerpt_keep_hours: number;
+  webhook_url: string | null;
+  [k: string]: unknown;
+}
+
+export interface SampleNowResponse {
+  ok: boolean;
+  state: State;
+  ts: number;
+  error: string | null;
+}
+
+export interface FacetsResponse {
+  categories: string[];
+  groups: string[];
+  tags: string[];
+}
+
+export interface ListHostsParams {
+  category?: string[];
+  group?: string[];
+  tag?: string[];
+  state?: State[];
+  q?: string;
+  window?: Window;
+  sort?: SortKey;
+  sortDir?: SortDir;
+}
+
+export type SortKey =
+  | "hostname"
+  | "state"
+  | "min_idle_sec"
+  | "vacancy_rate";
+export type SortDir = "asc" | "desc";

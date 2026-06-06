@@ -1,0 +1,26 @@
+===HOST===
+lab-host-01
+===UPTIME===
+ 14:28:12 up 50 min,  2 users,  load average: 152.4, 145.2, 130.1
+===NPROC===
+190
+===WHO===
+root     tty2         2026-06-03 13:38 (tty2)
+root     pts/0        2026-06-03 14:17 (198.51.100.177)
+===W===
+root  pts/0  198.51.100.177  14:17  3s  10.0s  9.0s  pytest
+===DF===
+Filesystem     1024-blocks      Used Available Capacity Mounted on
+/dev/nvme0n1p2   115343360 101187584   7895680      93% /
+===MEM===
+              total        used        free      shared  buff/cache   available
+Mem:           503Gi       213Gi       284Gi       169Mi       5.0Gi       286Gi
+===LAST===
+root     pts/0        198.51.100.177    Wed Jun  3 14:17:43 2026   still logged in
+root     pts/0        198.51.100.212     Wed Jun  3 11:41:01 2026 - Wed Jun  3 13:12:00 2026  (01:31)
+===PSF===
+1 0 Ss ? root 0.0 8192 systemd
+100 1 Ss ? root 0.0 4096 sshd
+200 100 Ss+ pts/0 root 0.1 6144 bash
+===TMUX===
+===END===

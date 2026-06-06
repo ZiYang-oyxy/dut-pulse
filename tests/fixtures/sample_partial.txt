@@ -1,0 +1,22 @@
+===HOST===
+x
+===UPTIME===
+ 12:00:00 up 1 min, 1 user, load average: 0.10, 0.20, 0.30
+===NPROC===
+4
+===WHO===
+alice  pts/0  2026-06-03 11:55 (1.2.3.4)
+===W===
+alice  pts/0  1.2.3.4  11:55  2m  0s  0s  bash
+===DF===
+Filesystem     1024-blocks      Used Available Capacity Mounted on
+/dev/sda2       100000000  10000000  90000000      10% /
+===MEM===
+              total        used        free      shared  buff/cache   available
+Mem:            16Gi         1Gi        14Gi        50Mi       1.0Gi        14Gi
+===PSF===
+1 0 Ss ? root 0.0 8192 systemd
+100 1 Ss ? root 0.0 4096 sshd
+200 100 Ss+ pts/0 alice 0.1 6144 bash
+===TMUX===
+===END===

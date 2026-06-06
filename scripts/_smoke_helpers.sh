@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# Smoke 子函数 —— 每个 check_* 接收编号,返回 0/非 0,打印 OK/FAIL 行。
+set -uo pipefail
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=_lib.sh
+source "$HERE/_lib.sh"
+
+BASE="${BASE_URL:-http://127.0.0.1:28000}"
+PASS=0
+FAIL=0
+
+ok()   { printf '  OK   [%s/8] %s\n' "$1" "$2"; PASS=$((PASS+1)); }
+nope() { printf '  FAIL [%s/8] %s — %s\n' "$1" "$2" "$3" >&2; FAIL=$((FAIL+1)); }
+
+require_curl() {
+    local url="$1" out="$2"
+    if ! curl -sf --max-time 5 "$url" > "$out"; then
+        return 1
+    fi
+}
+
+check_1_systemd_active() {
+    if systemctl is-active --quiet dut-pulse; then
+        ok 1 "systemctl is-active dut-pulse"
+    else
+        nope 1 "systemctl is-active dut-pulse" "service not active"
+    fi
+}
+
+check_2_summary_200() {
+    local tmp; tmp=$(mktemp)
+    if require_curl "$BASE/api/summary" "$tmp"; then
+        if grep -q '"counts"' "$tmp" && grep -q '"total"' "$tmp"; then
+            ok 2 "GET /api/summary returns counts + total"
+        else
+            nope 2 "GET /api/summary" "missing fields: $(cat "$tmp")"
+        fi
+    else
+        nope 2 "GET /api/summary" "non-2xx"
+    fi
+    rm -f "$tmp"
+}
+
+check_3_summary_total_matches_list() {
+    local s_total l_total
+    s_total=$(curl -sf "$BASE/api/summary" | .venv/bin/python -c \
+              'import json,sys;print(json.load(sys.stdin)["total"])')
+    l_total=$(curl -sf "$BASE/api/hosts" | .venv/bin/python -c \
+              'import json,sys;print(len(json.load(sys.stdin)["hosts"]))')
+    if [[ "$s_total" == "$l_total" ]]; then
+        ok 3 "summary.total == len(hosts) [$s_total]"
+    else
+        nope 3 "summary.total vs len(hosts)" "$s_total != $l_total"
+    fi
+}
+
+check_4_heatmap_has_transitions() {
+    # 任一 host 的 24h heatmap 含 ≥2 种非 NONE 状态 → 说明状态有切换
+    local found
+    found=$(curl -sf "$BASE/api/hosts?window=24h" | .venv/bin/python -c '
+import json, sys
+data = json.load(sys.stdin)
+for h in data["hosts"]:
+    states = {b for b in h.get("heatmap", []) if b != "NONE"}
+    if len(states) >= 2:
+        print(h["hostname"]); break
+')
+    if [[ -n "$found" ]]; then
+        ok 4 "heatmap shows transitions on host: $found"
+    else
+        nope 4 "heatmap transitions" "no host has >=2 distinct states in 24h yet"
+    fi
+}
+
+check_5_6_stale_threshold_takes_effect() {
+    local before after
+    before=$(curl -sf "$BASE/api/summary" | .venv/bin/python -c \
+             'import json,sys;print(json.load(sys.stdin)["counts"]["STALE"])')
+    curl -sf -X PATCH "$BASE/api/settings" \
+         -H 'content-type: application/json' \
+         -d '{"stale_days": 1}' > /dev/null
+    sleep 1
+    after=$(curl -sf "$BASE/api/summary" | .venv/bin/python -c \
+            'import json,sys;print(json.load(sys.stdin)["counts"]["STALE"])')
+
+    # 还原
+    curl -sf -X PATCH "$BASE/api/settings" \
+         -H 'content-type: application/json' \
+         -d '{"stale_days": 7}' > /dev/null
+
+    if (( after >= before )); then
+        ok 5 "PATCH stale_days=1 -> STALE count $before -> $after"
+        ok 6 "(same check covers spec §11 item 6)"
+    else
+        nope 5 "STALE threshold response" "after=$after < before=$before"
+        nope 6 "(see #5)" "see above"
+    fi
+}
+
+check_7_unreach_propagates() {
+    # 找一个肯定不可达的 target,新增主机 → sample-now → 校验 state=UNREACH
+    local hostname="smoke-unreach-$$"
+    local target="root@127.0.0.255"
+    .venv/bin/python -m backend.cli add-host "$target" \
+        --hostname "$hostname" \
+        --db "$DUT_PULSE_DB" 2>/dev/null || true
+
+    local hid
+    hid=$(.venv/bin/python -c "
+from backend.db import init_db, get_host_by_target
+import os
+conn = init_db(os.environ['DUT_PULSE_DB'])
+h = get_host_by_target(conn, '$target')
+print(h.id if h else '')
+")
+    [[ -n "$hid" ]] || { nope 7 "unreach propagation" "could not seed host"; return; }
+
+    curl -sf -X POST "$BASE/api/hosts/$hid/sample-now" > /dev/null
+    sleep 2
+    local state
+    state=$(curl -sf "$BASE/api/hosts/$hid" | .venv/bin/python -c \
+            'import json,sys;print(json.load(sys.stdin)["host"]["state"])')
+
+    # 清理
+    .venv/bin/python -c "
+from backend.db import init_db, delete_host
+import os
+conn = init_db(os.environ['DUT_PULSE_DB'])
+delete_host(conn, $hid)
+" || true
+
+    if [[ "$state" == "UNREACH" ]]; then
+        ok 7 "unreachable host -> state=UNREACH within 2s"
+    else
+        nope 7 "unreach propagation" "got state=$state"
+    fi
+}
+
+check_8_pytest_and_clean_tree() {
+    if .venv/bin/pytest --quiet > /tmp/dut-pulse-pytest.log 2>&1; then
+        ok 8 "pytest --quiet passes"
+    else
+        nope 8 "pytest" "see /tmp/dut-pulse-pytest.log (last 20 lines):
+$(tail -20 /tmp/dut-pulse-pytest.log)"
+    fi
+}

@@ -1,0 +1,26 @@
+title = "DUT Pulse leak detection"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "private-ip-literal"
+description = "Private IP literal that isn't a documentation range"
+regex = '''(?i)(?:^|[^0-9.])((?:10|172\.(?:1[6-9]|2[0-9]|3[0-1])|192\.168)\.\d{1,3}\.\d{1,3})(?:[^0-9.]|$)'''
+tags = ["private-ip"]
+
+[[rules]]
+id = "password-assignment"
+description = "Inline password = ... assignment"
+regex = '''(?i)password\s*[:=]\s*['"][^'"]{4,}['"]'''
+tags = ["password"]
+
+[allowlist]
+paths = [
+    '''docs/.*\.md$''',
+    '''.*\.example(\.[a-z]+)?$''',
+    '''.*\.test\.(ts|tsx|py)$''',
+    '''tests/.*''',
+    '''(^|/)package(-lock)?\.json$''',   # npm version strings collide with the 10.x.x.x IP regex
+    '''(^|/)pyproject\.toml$''',          # likewise for python dep version pins
+]

@@ -1,0 +1,87 @@
+import { screen } from "@testing-library/react";
+import { http, HttpResponse, server } from "./test/msw-server";
+import { renderWithProviders } from "./test/render";
+import App from "./App";
+
+const EMPTY_SUMMARY = {
+  last_sample_ts: null,
+  counts: { BUSY: 0, OCCUPIED: 0, IDLE_R: 0, FREE: 0, UNREACH: 0, STALE: 0 },
+  total: 0,
+};
+
+beforeEach(() => {
+  server.use(
+    http.get("/api/summary", () => HttpResponse.json(EMPTY_SUMMARY)),
+    http.get("/api/facets", () =>
+      HttpResponse.json({ categories: [], groups: [], tags: [] }),
+    ),
+    http.get("/api/hosts", () => HttpResponse.json({ hosts: [] })),
+    http.get("/api/settings", () => HttpResponse.json({
+      load_busy_thr: 0.5, active_idle_min: 30, stale_days: 7,
+      sample_interval_sec: 60, ssh_timeout_sec: 8, ssh_concurrency: 16,
+      retention_days: 90, raw_excerpt_keep_hours: 24, webhook_url: null,
+    })),
+  );
+});
+
+test("renders Dashboard at /", async () => {
+  renderWithProviders(<App />, { route: "/" });
+  expect(await screen.findByTestId("page-dashboard")).toBeInTheDocument();
+});
+
+test("renders host detail with id from URL", async () => {
+  server.use(http.get("/api/hosts/42", () => HttpResponse.json({
+    host: {
+      id: 42, hostname: "h42", ssh_target: "root@1.1.1.1",
+      category: null, group: null, tags: [], enabled: true, notes: null,
+      state: "FREE", stale: false,
+    },
+    kpi: {
+      load_ratio: null, load_5m: null, nproc: null, active_users: null,
+      min_idle_sec: null, disk_root_pct: null, disk_root_free_gb: null,
+      cpu_busy_pct: null, mem_used_pct: null,
+      users_7d: 0, logins_7d: 0,
+    },
+    timeline: [],
+    sessions: [],
+  })));
+  renderWithProviders(<App />, { route: "/hosts/42" });
+  expect(await screen.findByTestId("page-host-detail")).toBeInTheDocument();
+  expect(await screen.findByTestId("host-header")).toHaveTextContent("h42");
+});
+
+test("renders settings at /settings", async () => {
+  renderWithProviders(<App />, { route: "/settings" });
+  expect(await screen.findByTestId("page-settings")).toBeInTheDocument();
+});
+
+test("nav links exist in header", async () => {
+  renderWithProviders(<App />, { route: "/" });
+  expect(await screen.findByTestId("nav-dashboard")).toBeInTheDocument();
+  expect(screen.getByTestId("nav-settings")).toBeInTheDocument();
+});
+
+test("header renders SummaryStrip at /", async () => {
+  renderWithProviders(<App />, { route: "/" });
+  expect(await screen.findByTestId("summary-strip")).toBeInTheDocument();
+});
+
+test("header SummaryStrip stays visible on /settings", async () => {
+  renderWithProviders(<App />, { route: "/settings" });
+  expect(await screen.findByTestId("summary-strip")).toBeInTheDocument();
+});
+
+test("refresh button exists in FilterBar and not in header", async () => {
+  renderWithProviders(<App />, { route: "/" });
+  const btn = await screen.findByTestId("refresh-button");
+  const headers = document.querySelectorAll("header");
+  for (const h of Array.from(headers)) {
+    expect(h.contains(btn)).toBe(false);
+  }
+});
+
+test("refresh button absent on /settings", async () => {
+  renderWithProviders(<App />, { route: "/settings" });
+  await screen.findByTestId("page-settings");
+  expect(screen.queryByTestId("refresh-button")).toBeNull();
+});

@@ -1,0 +1,44 @@
+[Unit]
+Description=DUT Pulse — Linux host occupancy monitor
+Documentation=https://github.com/ZiYang-oyxy/dut-pulse
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__DUT_USER__
+Group=__DUT_USER__
+WorkingDirectory=/opt/dut-pulse
+
+# DB 路径 —— StateDirectory 会确保 /var/lib/dut-pulse 存在且属主对
+Environment=DUT_PULSE_DB=/var/lib/dut-pulse/db.sqlite
+StateDirectory=dut-pulse
+StateDirectoryMode=0750
+
+ExecStart=/opt/dut-pulse/.venv/bin/uvicorn backend.main:app \
+    --host 0.0.0.0 --port 28000 \
+    --proxy-headers --forwarded-allow-ips '*' \
+    --log-level info
+
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=15s
+
+# 日志
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=dut-pulse
+
+# 轻沙盒(SSH 出站不受影响,只防御文件系统污染)
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/dut-pulse
+ProtectKernelTunables=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictRealtime=true
+
+[Install]
+WantedBy=multi-user.target

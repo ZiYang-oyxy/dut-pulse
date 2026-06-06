@@ -1,0 +1,137 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* 表面 —— 深墨青三档 */
+    --bg: #0B1418;
+    --surface: #0E1A1F;
+    --surface-2: #112229;
+    --surface-3: #15303A;
+
+    /* 边框 —— 极弱主色,消除现有"白线" */
+    --border: rgba(0, 224, 164, 0.08);
+    --border-strong: rgba(0, 224, 164, 0.20);
+    --row-hover: rgba(0, 224, 164, 0.05);
+    --row-stripe: rgba(255, 255, 255, 0.015);
+
+    /* 文字 —— 偏冷调 */
+    --fg: #E6F4F1;
+    --fg-muted: #7A95A0;
+    --fg-subtle: #4E6770;
+
+    /* 主色 —— 荧光青绿 */
+    --accent: #00E0A4;
+    --accent-2: #34D399;
+    --accent-fg: #04110D;
+    --accent-glow: rgba(0, 224, 164, 0.35);
+
+    /* 状态 */
+    --state-busy: #FF5577;
+    --state-occupied: #FFB347;
+    --state-idle: #58D6FF;
+    --state-free: #00E0A4;
+    --state-unreach: #51616A;
+    --state-stale: #6F8087;
+  }
+
+  html, body, #root {
+    height: 100%;
+  }
+
+  /* 视口级横向夹断:portal tooltip / 阴影 / 动画位移在视口边缘溢出时,
+     浏览器会临时拉出水平滚动条,导致内容宽度收缩 → 整页闪烁回流。
+     overflow-x: clip 不参与滚动几何,只裁剪溢出像素,既保留垂直滚动,
+     也消除闪烁(对比 hidden 会建立滚动容器,影响 sticky/portal 计算)。 */
+  html, body {
+    overflow-x: clip;
+  }
+
+  body {
+    background:
+      radial-gradient(ellipse at top, rgba(0,224,164,.05), transparent 55%),
+      radial-gradient(circle, rgba(0,224,164,.05) 1px, transparent 1px) 0 0/32px 32px,
+      var(--bg);
+    color: var(--fg);
+    font-feature-settings: "tnum";
+    font-variant-numeric: tabular-nums;
+    font-size: 13.5px;
+    line-height: 1.45;
+    font-family: Geist, Inter, system-ui, sans-serif;
+  }
+}
+
+.osc-glow {
+  text-shadow:
+    0 0 8px rgba(0,224,164,.45),
+    0 0 24px rgba(0,224,164,.18);
+}
+
+/* 状态徽章基类(向后兼容,B3 会替换形态但类名保留) */
+.state-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem 0.5rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.025em;
+}
+
+/* 全局 keyframes */
+@keyframes pulse-soft {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes pulse-strong {
+  0%, 100% {
+    opacity: 1;
+    box-shadow: 0 0 0 0 rgba(0, 224, 164, 0.55);
+  }
+  50% {
+    opacity: 0.85;
+    box-shadow: 0 0 0 6px rgba(0, 224, 164, 0);
+  }
+}
+@keyframes scan-line {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+@keyframes pulse-breath {
+  0%, 100% {
+    opacity: 0.7;
+    filter: drop-shadow(0 0 1px rgba(0, 224, 164, 0.35));
+  }
+  50% {
+    opacity: 1;
+    filter: drop-shadow(0 0 4px rgba(0, 224, 164, 0.7));
+  }
+}
+.animate-pulse-breath {
+  animation: pulse-breath 3.5s ease-in-out infinite;
+}
+
+/* Logo 心跳动画 —— 双跳节奏,模拟 lub-dub */
+@keyframes heartbeat {
+  0%, 100% { transform: translateY(0) scale(1); }
+  15%      { transform: translateY(-2px) scale(1.06); }
+  30%      { transform: translateY(0) scale(1); }
+  45%      { transform: translateY(-1px) scale(1.03); }
+  60%      { transform: translateY(0) scale(1); }
+}
+.animate-heartbeat {
+  animation: heartbeat 2s ease-in-out infinite;
+  transform-origin: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

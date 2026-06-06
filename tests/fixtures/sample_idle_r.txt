@@ -1,0 +1,20 @@
+===HOST===
+dut-zhly-021
+===UPTIME===
+ 14:00:00 up 5 days, 2:00,  0 users,  load average: 8.4, 7.8, 7.5
+===NPROC===
+10
+===WHO===
+===W===
+===DF===
+Filesystem     1024-blocks      Used Available Capacity Mounted on
+/dev/sda2       100000000  62000000  38000000      62% /
+===MEM===
+              total        used        free      shared  buff/cache   available
+Mem:            32Gi         5Gi        25Gi        50Mi       2.0Gi        26Gi
+===LAST===
+charlie  pts/0        192.0.2.2         Wed Jun  3 09:00:00 2026 - Wed Jun  3 11:00:00 2026  (02:00)
+===PSF===
+1 0 Ss ? root 0.0 8192 systemd
+===TMUX===
+===END===

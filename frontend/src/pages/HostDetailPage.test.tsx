@@ -1,0 +1,88 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse, server } from "../test/msw-server";
+import { renderWithProviders } from "../test/render";
+import App from "../App";
+
+const SUMMARY = {
+  last_sample_ts: 1, total: 1,
+  counts: { BUSY: 0, OCCUPIED: 0, IDLE_R: 0, FREE: 1, UNREACH: 0, STALE: 0 },
+};
+
+const HOST_DETAIL = {
+  host: {
+    id: 7, hostname: "alpha", ssh_target: "root@1.1.1.1",
+    category: "zhly", group: "fw", tags: ["nvidia"], enabled: true, notes: null,
+    state: "FREE", stale: false,
+  },
+  kpi: {
+    load_ratio: 0.05, load_5m: 0.4, nproc: 8,
+    active_users: 0, min_idle_sec: null, disk_root_pct: 10,
+    disk_root_free_gb: null, cpu_busy_pct: 25, mem_used_pct: 40,
+    users_7d: 3, logins_7d: 12,
+  },
+  timeline: [{ ts: 1000, state: "FREE", duration_sec: 600 }],
+  sessions: [
+    { user: "alice", from_ip: "1.1.1.1", login_ts: 1700000000, logout_ts: null, duration_sec: 60, alive: true },
+  ],
+};
+
+beforeEach(() => {
+  server.use(http.get("/api/summary", () => HttpResponse.json(SUMMARY)));
+});
+
+test("renders header, kpi, timeline, sessions", async () => {
+  server.use(http.get("/api/hosts/7", () => HttpResponse.json(HOST_DETAIL)));
+  renderWithProviders(<App />, { route: "/hosts/7" });
+  await waitFor(() => {
+    expect(screen.getByTestId("host-header")).toHaveTextContent("alpha");
+    expect(screen.getByTestId("kpi-grid")).toBeInTheDocument();
+    expect(screen.getByTestId("state-timeline")).toBeInTheDocument();
+    expect(screen.getByTestId("session-row-0")).toHaveAttribute("data-alive", "true");
+  });
+});
+
+test("Sample Now triggers POST and refetches", async () => {
+  let posted = 0;
+  server.use(
+    http.get("/api/hosts/7", () => HttpResponse.json(HOST_DETAIL)),
+    http.post("/api/hosts/7/sample-now", () => {
+      posted++;
+      return HttpResponse.json({ ok: true, state: "FREE", ts: 1, error: null });
+    }),
+  );
+  renderWithProviders(<App />, { route: "/hosts/7" });
+  const btn = await screen.findByTestId("sample-now-btn");
+  await userEvent.click(btn);
+  await waitFor(() => expect(posted).toBe(1));
+});
+
+test("404 shows friendly Chinese message instead of `host api 404` (P2-10)", async () => {
+  server.use(http.get("/api/hosts/99999", () =>
+    HttpResponse.json({ error: "host not found", trace_id: "x" }, { status: 404 })));
+  renderWithProviders(<App />, { route: "/hosts/99999" });
+  await waitFor(() => {
+    expect(screen.getByRole("alert")).toHaveTextContent("未找到该主机");
+  });
+});
+
+test("5xx shows friendly Chinese message (P2-10)", async () => {
+  server.use(http.get("/api/hosts/7", () =>
+    HttpResponse.json({ error: "boom", trace_id: "x" }, { status: 503 })));
+  renderWithProviders(<App />, { route: "/hosts/7" });
+  await waitFor(() => {
+    expect(screen.getByRole("alert")).toHaveTextContent("服务暂时不可用");
+  });
+});
+
+test("window switch updates URL and refetches", async () => {
+  const seen: string[] = [];
+  server.use(http.get("/api/hosts/7", ({ request }) => {
+    seen.push(new URL(request.url).searchParams.get("window") || "");
+    return HttpResponse.json(HOST_DETAIL);
+  }));
+  renderWithProviders(<App />, { route: "/hosts/7" });
+  await screen.findByTestId("host-header");
+  await userEvent.click(screen.getByTestId("timeline-window-30d"));
+  await waitFor(() => expect(seen).toContain("30d"));
+});
