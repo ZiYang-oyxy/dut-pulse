@@ -2,6 +2,10 @@ import type {
   FacetsResponse,
   HostDetail,
   HostListResponse,
+  InsightsHeatmapResponse,
+  InsightsParams,
+  InsightsReportResponse,
+  InsightsUtilizationResponse,
   ListHostsParams,
   SampleNowResponse,
   Settings,
@@ -77,4 +81,35 @@ export function sampleNow(id: number): Promise<SampleNowResponse> {
   return request<SampleNowResponse>(`/api/hosts/${id}/sample-now`, {
     method: "POST",
   });
+}
+
+function insightsQuery(p: InsightsParams): string {
+  const q = new URLSearchParams();
+  if (p.window) q.set("window", p.window);
+  if (p.category) q.set("category", p.category);
+  if (p.group) q.set("group", p.group);
+  if (p.tag) q.set("tag", p.tag);
+  if (p.q) q.set("q", p.q);
+  const qs = q.toString();
+  return qs ? `?${qs}` : "";
+}
+
+export function getInsightsUtilization(
+  p: InsightsParams = {},
+): Promise<InsightsUtilizationResponse> {
+  return request<InsightsUtilizationResponse>(
+    "/api/insights/utilization" + insightsQuery(p),
+  );
+}
+
+export function getInsightsHeatmap(
+  p: InsightsParams = {},
+): Promise<InsightsHeatmapResponse> {
+  return request<InsightsHeatmapResponse>("/api/insights/heatmap" + insightsQuery(p));
+}
+
+export function getInsightsReport(
+  p: InsightsParams = {},
+): Promise<InsightsReportResponse> {
+  return request<InsightsReportResponse>("/api/insights/report" + insightsQuery(p));
 }

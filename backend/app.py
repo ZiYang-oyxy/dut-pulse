@@ -677,6 +677,151 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
             "buckets": buckets_out,
         }
 
+    # ---- insights: utilization ranking ----
+    @app.get("/api/insights/utilization")
+    async def insights_utilization(
+        window: str = Query("7d"),
+        category: str | None = Query(None),
+        group: str | None = Query(None),
+        tag: str | None = Query(None),
+        q: str | None = Query(None),
+    ) -> dict[str, Any]:
+        from backend.insights_sql import (
+            WINDOW_SEC,
+            aggregate_summary,
+            build_facet_clause,
+            build_utilization_sql,
+            row_to_utilization,
+            window_bounds,
+        )
+
+        repo: PgRepo = app.state.repo  # type: ignore[assignment]
+        if window not in WINDOW_SEC:
+            raise HTTPException(422, f"invalid window: {window}")
+        ws, we = window_bounds(window)
+        facet_sql, facet_args, _ = build_facet_clause(
+            category, group, tag, q, next_arg_idx=3
+        )
+        sql = build_utilization_sql(facet_sql)
+        async with repo.pool.acquire() as c:
+            db_rows = await c.fetch(sql, ws, we, *facet_args)
+        rows_dicts = [dict(r) for r in db_rows]
+        api_rows = [row_to_utilization(r, WINDOW_SEC[window]) for r in rows_dicts]
+        summary_obj = aggregate_summary(rows_dicts, WINDOW_SEC[window])
+        return {
+            "window": window,
+            "window_start_ts": ws,
+            "window_end_ts": we,
+            "summary": summary_obj,
+            "rows": api_rows,
+        }
+
+    # ---- insights: weekly heatmap ----
+    @app.get("/api/insights/heatmap")
+    async def insights_heatmap(
+        window: str = Query("7d"),
+        category: str | None = Query(None),
+        group: str | None = Query(None),
+        tag: str | None = Query(None),
+        q: str | None = Query(None),
+    ) -> dict[str, Any]:
+        from backend.insights_sql import (
+            WINDOW_SEC,
+            build_facet_clause,
+            build_heatmap_sql,
+            heatmap_row_to_cell,
+            window_bounds,
+        )
+
+        repo: PgRepo = app.state.repo  # type: ignore[assignment]
+        if window not in WINDOW_SEC:
+            raise HTTPException(422, f"invalid window: {window}")
+        ws, we = window_bounds(window)
+        # 中控机本地时区(systemd 容器里通常是 Asia/Shanghai)
+        tz = os.environ.get("DUT_PULSE_TZ", "Asia/Shanghai")
+        facet_sql, facet_args, _ = build_facet_clause(
+            category, group, tag, q, next_arg_idx=4
+        )
+        sql = build_heatmap_sql(facet_sql)
+        async with repo.pool.acquire() as c:
+            db_rows = await c.fetch(sql, ws, we, tz, *facet_args)
+        cells = [heatmap_row_to_cell(dict(r)) for r in db_rows]
+        return {
+            "window": window,
+            "window_start_ts": ws,
+            "window_end_ts": we,
+            "tz": tz,
+            "cells": cells,
+        }
+
+    # ---- insights: report markdown ----
+    @app.get("/api/insights/report")
+    async def insights_report(
+        window: str = Query("7d"),
+        category: str | None = Query(None),
+        group: str | None = Query(None),
+        tag: str | None = Query(None),
+        q: str | None = Query(None),
+    ) -> dict[str, Any]:
+        from backend.insights_sql import (
+            WINDOW_SEC,
+            aggregate_summary,
+            build_facet_clause,
+            build_heatmap_sql,
+            build_top_users_sql,
+            build_utilization_sql,
+            heatmap_row_to_cell,
+            render_report_markdown,
+            row_to_utilization,
+            window_bounds,
+        )
+
+        repo: PgRepo = app.state.repo  # type: ignore[assignment]
+        if window not in WINDOW_SEC:
+            raise HTTPException(422, f"invalid window: {window}")
+        ws, we = window_bounds(window)
+        tz = os.environ.get("DUT_PULSE_TZ", "Asia/Shanghai")
+
+        u_facet_sql, u_facet_args, _ = build_facet_clause(
+            category, group, tag, q, next_arg_idx=3
+        )
+        h_facet_sql, h_facet_args, _ = build_facet_clause(
+            category, group, tag, q, next_arg_idx=4
+        )
+        t_facet_sql, t_facet_args, _ = build_facet_clause(
+            category, group, tag, q, next_arg_idx=3
+        )
+
+        async with repo.pool.acquire() as c:
+            util_rows = await c.fetch(build_utilization_sql(u_facet_sql), ws, we, *u_facet_args)
+            heat_rows = await c.fetch(
+                build_heatmap_sql(h_facet_sql), ws, we, tz, *h_facet_args
+            )
+            top_user_rows = await c.fetch(build_top_users_sql(t_facet_sql), ws, we, *t_facet_args)
+
+        rows_dicts = [dict(r) for r in util_rows]
+        api_rows = [row_to_utilization(r, WINDOW_SEC[window]) for r in rows_dicts]
+        summary_obj = aggregate_summary(rows_dicts, WINDOW_SEC[window])
+        cells = [heatmap_row_to_cell(dict(r)) for r in heat_rows]
+        top_users = [dict(r) for r in top_user_rows]
+
+        md = render_report_markdown(
+            window=window,
+            window_start_ts=ws,
+            window_end_ts=we,
+            summary=summary_obj,
+            rows=api_rows,
+            heatmap_cells=cells,
+            top_users=top_users,
+            tz=tz,
+        )
+        return {
+            "window": window,
+            "generated_ts": int(time.time()),
+            "tz": tz,
+            "markdown": md,
+        }
+
     # ---- settings ----
     @app.get("/api/settings")
     async def get_settings() -> dict[str, Any]:

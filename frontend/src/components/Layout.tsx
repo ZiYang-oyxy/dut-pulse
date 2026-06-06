@@ -1,6 +1,6 @@
 import { Link, Outlet, useLocation, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Activity, LayoutDashboard, Settings as SettingsIcon } from "lucide-react";
+import { Activity, BarChart3, LayoutDashboard, Settings as SettingsIcon } from "lucide-react";
 import { Icon } from "./ui/Icon";
 import { SummaryStrip } from "./SummaryStrip";
 import { paramsFromSearch } from "../lib/filters";
@@ -82,6 +82,14 @@ export function Layout() {
           >
             <Icon as={LayoutDashboard} size={14} />
             <span className="hidden sm:inline">仪表盘</span>
+          </Link>
+          <Link
+            to="/insights"
+            data-testid="nav-insights"
+            className={navCls(isActive("/insights"))}
+          >
+            <Icon as={BarChart3} size={14} />
+            <span className="hidden sm:inline">复盘</span>
           </Link>
           <Link
             to="/settings"

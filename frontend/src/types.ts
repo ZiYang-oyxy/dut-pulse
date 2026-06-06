@@ -168,3 +168,76 @@ export type SortKey =
   | "min_idle_sec"
   | "vacancy_rate";
 export type SortDir = "asc" | "desc";
+
+// ---- Insights ----
+
+export interface InsightsSummary {
+  host_count: number;
+  busy_pct: number | null;
+  occupancy_pct: number | null;
+  waste_pct: number | null;
+  online_pct: number | null;
+}
+
+export interface InsightsRow {
+  host_id: number;
+  hostname: string;
+  category: string | null;
+  group: string | null;
+  tags: string[];
+  busy_pct: number | null;
+  occupancy_pct: number | null;
+  waste_pct: number | null;
+  online_pct: number | null;
+  users_uniq: number;
+  reboots: number;
+  top_user: string | null;
+  top_user_session_sec: number;
+}
+
+export interface InsightsUtilizationResponse {
+  window: Window;
+  window_start_ts: number;
+  window_end_ts: number;
+  summary: InsightsSummary;
+  rows: InsightsRow[];
+}
+
+export interface InsightsHeatmapCell {
+  dow: number; // 1..7 ISO Mon-Sun
+  hour: number; // 0..23
+  occupancy_pct: number | null;
+  sample_count: number;
+}
+
+export interface InsightsHeatmapResponse {
+  window: Window;
+  window_start_ts: number;
+  window_end_ts: number;
+  tz: string;
+  cells: InsightsHeatmapCell[];
+}
+
+export interface InsightsReportResponse {
+  window: Window;
+  generated_ts: number;
+  tz: string;
+  markdown: string;
+}
+
+export interface InsightsParams {
+  window?: Window;
+  category?: string;
+  group?: string;
+  tag?: string;
+  q?: string;
+}
+
+export type InsightsSortKey =
+  | "hostname"
+  | "busy_pct"
+  | "occupancy_pct"
+  | "waste_pct"
+  | "online_pct"
+  | "users_uniq"
+  | "reboots";
