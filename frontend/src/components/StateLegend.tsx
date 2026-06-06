@@ -4,13 +4,20 @@ import { Link } from "react-router-dom";
 import { Info } from "lucide-react";
 import type { State } from "../types";
 import { STATE_INFO, STALE_INFO, stateDot } from "../lib/states";
+import { useClampedAnchor } from "../lib/useClampedAnchor";
 
 const STATES: State[] = ["BUSY", "OCCUPIED", "IDLE_R", "FREE", "UNREACH"];
 
 export function StateLegend() {
   const [open, setOpen] = useState(false);
   const btnRef = useRef<HTMLButtonElement>(null);
-  const [pos, setPos] = useState({ top: 0, left: 0 });
+  const [anchor, setAnchor] = useState<DOMRect | null>(null);
+  // 浮层宽度自适应:窄屏(< 336px)不再硬性 320px,改 min(320px, 100vw - 16px),
+  // 由 hook 把横纵都 clamp 到视口内。
+  const { ref: popRef, style } = useClampedAnchor<HTMLDivElement>(anchor, {
+    side: "bottom",
+    align: "start",
+  });
 
   useEffect(() => {
     if (!open) return;
@@ -33,8 +40,9 @@ export function StateLegend() {
 
   function toggle() {
     if (!open && btnRef.current) {
-      const r = btnRef.current.getBoundingClientRect();
-      setPos({ top: r.bottom + 8, left: Math.max(8, r.left) });
+      setAnchor(btnRef.current.getBoundingClientRect());
+    } else {
+      setAnchor(null);
     }
     setOpen((v) => !v);
   }
@@ -59,13 +67,14 @@ export function StateLegend() {
       {open &&
         createPortal(
           <div
+            ref={popRef}
             id="state-legend-popover"
             data-testid="state-legend-popover"
             role="dialog"
             aria-label="状态说明"
-            className="fixed z-[9999] w-[320px] bg-surface border border-border-strong
+            style={{ ...style, width: "min(320px, calc(100vw - 16px))" }}
+            className="z-[9999] bg-surface border border-border-strong
                        rounded-xl shadow-[0_20px_50px_rgba(0,0,0,.55)] overflow-hidden"
-            style={{ top: pos.top, left: pos.left }}
           >
             <div className="px-3.5 pt-3 pb-2 border-b border-border">
               <div className="font-semibold text-fg text-sm">状态说明</div>

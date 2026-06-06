@@ -1,9 +1,11 @@
 import { useNavigate } from "react-router-dom";
 import { memo, useState, useRef, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import type { HostListItem, State, Window } from "../types";
 import { formatDuration, formatPct } from "../lib/format";
 import { vacancyColor, stateLabel, stateDot } from "../lib/states";
 import { formatBucketRange } from "../lib/bucketTime";
+import { useClampedAnchor } from "../lib/useClampedAnchor";
 import { Heatbar } from "./ui/Heatbar";
 import { FreqBar } from "./ui/FreqBar";
 import { StateBadge } from "./ui/StateBadge";
@@ -64,8 +66,12 @@ function GroupChip({ value }: { value: string | null }) {
 const TAG_DISPLAY_LIMIT = 3;
 
 function TagsCell({ tags }: { tags: string[] }) {
-  const [tip, setTip] = useState<{ x: number; y: number } | null>(null);
+  const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const ref = useRef<HTMLSpanElement>(null);
+  const { ref: popRef, style } = useClampedAnchor<HTMLSpanElement>(anchor, {
+    side: "bottom",
+    align: "start",
+  });
   if (tags.length === 0) return <span className="text-fg-subtle">—</span>;
   const head = tags.slice(0, TAG_DISPLAY_LIMIT);
   const overflow = tags.length - head.length;
@@ -82,26 +88,28 @@ function TagsCell({ tags }: { tags: string[] }) {
       {overflow > 0 && (
         <span
           data-testid="cell-tags-more"
-          onMouseEnter={(e) => {
-            const r = (e.target as HTMLElement).getBoundingClientRect();
-            setTip({ x: r.left, y: r.bottom + 4 });
-          }}
-          onMouseLeave={() => setTip(null)}
+          onMouseEnter={(e) =>
+            setAnchor((e.target as HTMLElement).getBoundingClientRect())
+          }
+          onMouseLeave={() => setAnchor(null)}
           className="font-mono text-[10px] text-fg-subtle cursor-help"
         >
           +{overflow}
         </span>
       )}
-      {tip && (
-        <span
-          role="tooltip"
-          style={{ position: "fixed", left: tip.x, top: tip.y }}
-          className="z-[100] rounded-md border border-border bg-surface-2 px-2 py-1
-                     text-[11px] font-mono text-fg shadow-panel max-w-[240px] break-words pointer-events-none"
-        >
-          {tags.join(" · ")}
-        </span>
-      )}
+      {anchor &&
+        createPortal(
+          <span
+            ref={popRef}
+            role="tooltip"
+            style={{ ...style, maxWidth: "min(240px, calc(100vw - 16px))" }}
+            className="z-[100] rounded-md border border-border bg-surface-2 px-2 py-1
+                       text-[11px] font-mono text-fg shadow-panel break-words pointer-events-none"
+          >
+            {tags.join(" · ")}
+          </span>,
+          document.body,
+        )}
     </span>
   );
 }

@@ -89,14 +89,14 @@ describe("HostTable", () => {
     const hint = screen.getByTestId("col-hint-min_idle_sec");
     expect(hint).toBeInTheDocument();
     expect(hint.getAttribute("aria-label") ?? "").toMatch(/IDLE|atime|键盘/);
-    // tooltip 仅在 hover 时渲染
-    expect(hint.querySelector('[role="tooltip"]')).toBeNull();
+    // tooltip 现在通过 createPortal 渲染到 document.body,要在全局查
+    expect(document.body.querySelector('[role="tooltip"]')).toBeNull();
     fireEvent.mouseEnter(hint);
-    const tip = hint.querySelector('[role="tooltip"]');
+    const tip = document.body.querySelector('[role="tooltip"]');
     expect(tip).not.toBeNull();
     expect(tip!.textContent).toMatch(/IDLE|atime|键盘/);
     fireEvent.mouseLeave(hint);
-    expect(hint.querySelector('[role="tooltip"]')).toBeNull();
+    expect(document.body.querySelector('[role="tooltip"]')).toBeNull();
   });
 
   it("clicking column hint does not trigger sort", () => {

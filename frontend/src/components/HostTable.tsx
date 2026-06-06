@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import {
@@ -11,6 +12,7 @@ import {
 import type { HostListItem, SortDir, SortKey } from "../types";
 import { paramsFromSearch, searchFromParams } from "../lib/filters";
 import { PRIORITY } from "../lib/states";
+import { useClampedAnchor } from "../lib/useClampedAnchor";
 import { HostRow } from "./HostRow";
 import { Skeleton } from "./ui/Skeleton";
 import { Icon } from "./ui/Icon";
@@ -95,19 +97,22 @@ function sortHosts(hosts: HostListItem[], sort: SortKey | undefined, dir: SortDi
   return arr;
 }
 
-// 表头感叹号 hint。tooltip 用 position:fixed 渲染,
-// 脱离表格容器的 overflow-x-auto 裁剪上下文。
+// 表头感叹号 hint。浮层用 useClampedAnchor 渲染到 body,脱离表格 overflow-x-auto
+// 裁剪上下文,且窄屏自动横纵 clamp、底部空间不足时翻转向上。
 function HintIcon({ hint, testId, alignRight }: { hint: string; testId: string; alignRight: boolean }) {
-  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const iconRef = useRef<HTMLSpanElement>(null);
+  const { ref: popRef, style } = useClampedAnchor<HTMLSpanElement>(anchor, {
+    side: "bottom",
+    align: alignRight ? "end" : "start",
+  });
 
   function show() {
     const r = iconRef.current?.getBoundingClientRect();
-    if (!r) return;
-    setPos({ x: alignRight ? r.right : r.left, y: r.bottom + 4 });
+    if (r) setAnchor(r);
   }
   function hide() {
-    setPos(null);
+    setAnchor(null);
   }
 
   return (
@@ -125,24 +130,25 @@ function HintIcon({ hint, testId, alignRight }: { hint: string; testId: string; 
       aria-label={hint}
     >
       <Icon as={Info} size={12} className="text-fg-subtle opacity-70 hover:opacity-100" aria-hidden="true" />
-      {pos && (
-        <span
-          role="tooltip"
-          style={{
-            position: "fixed",
-            left: pos.x,
-            top: pos.y,
-            transform: alignRight ? "translateX(-100%)" : undefined,
-            textAlign: "left",
-            wordBreak: "normal",
-          }}
-          className="z-[100] w-72 rounded-lg border border-border bg-surface-2 px-3 py-2
-                     text-[11px] font-normal normal-case tracking-normal leading-relaxed
-                     whitespace-normal break-words text-fg shadow-panel pointer-events-none"
-        >
-          {hint}
-        </span>
-      )}
+      {anchor &&
+        createPortal(
+          <span
+            ref={popRef}
+            role="tooltip"
+            style={{
+              ...style,
+              maxWidth: "calc(100vw - 16px)",
+              textAlign: "left",
+              wordBreak: "normal",
+            }}
+            className="z-[100] w-72 rounded-lg border border-border bg-surface-2 px-3 py-2
+                       text-[11px] font-normal normal-case tracking-normal leading-relaxed
+                       whitespace-normal break-words text-fg shadow-panel pointer-events-none"
+          >
+            {hint}
+          </span>,
+          document.body,
+        )}
     </span>
   );
 }

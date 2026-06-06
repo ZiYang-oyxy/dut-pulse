@@ -1,5 +1,7 @@
 import { useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { cpuLevel, memLevel, diskLevel, type Level } from "../../lib/thresholds";
+import { useClampedAnchor } from "../../lib/useClampedAnchor";
 
 interface Props {
   cpu: number | null;
@@ -31,7 +33,7 @@ function fmt(value: number | null, kind: "cpu" | "mem" | "disk"): string {
   return `${LABEL[kind]} ${v}`;
 }
 
-// 自定义 tooltip:用 position:fixed 渲染,脱离表格 overflow-x-auto 裁剪上下文。
+// tooltip 通过 useClampedAnchor 渲染到 body,逃出表格 overflow-x-auto;
 // 不用原生 title —— macOS 上延迟 1s+ 才显示,且 overflow 容器内行为不稳定。
 function Bar({
   value,
@@ -46,15 +48,18 @@ function Bar({
 }) {
   const pct = value == null ? 0 : Math.max(0, Math.min(100, value));
   const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const [anchor, setAnchor] = useState<DOMRect | null>(null);
+  const { ref: popRef, style } = useClampedAnchor<HTMLSpanElement>(anchor, {
+    side: "top",
+    align: "center",
+  });
 
   function show() {
     const r = ref.current?.getBoundingClientRect();
-    if (!r) return;
-    setPos({ x: r.left + r.width / 2, y: r.top - 6 });
+    if (r) setAnchor(r);
   }
   function hide() {
-    setPos(null);
+    setAnchor(null);
   }
 
   return (
@@ -76,22 +81,20 @@ function Bar({
         style={{ height: `${pct}%`, background: LEVEL_BG[level] }}
         className="absolute inset-x-0 bottom-0 transition-[height]"
       />
-      {pos && (
-        <span
-          role="tooltip"
-          style={{
-            position: "fixed",
-            left: pos.x,
-            top: pos.y,
-            transform: "translate(-50%, -100%)",
-          }}
-          className="z-[100] whitespace-nowrap rounded-md border border-border bg-surface-2
-                     px-2 py-1 text-[11px] font-mono tabular-nums text-fg shadow-panel
-                     pointer-events-none"
-        >
-          {tip}
-        </span>
-      )}
+      {anchor &&
+        createPortal(
+          <span
+            ref={popRef}
+            role="tooltip"
+            style={style}
+            className="z-[100] whitespace-nowrap rounded-md border border-border bg-surface-2
+                       px-2 py-1 text-[11px] font-mono tabular-nums text-fg shadow-panel
+                       pointer-events-none"
+          >
+            {tip}
+          </span>,
+          document.body,
+        )}
     </div>
   );
 }
