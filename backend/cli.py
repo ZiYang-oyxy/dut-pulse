@@ -189,7 +189,7 @@ _STATE_LABEL: dict[str, str] = {
     "IDLE_R": "空跑",
     "FREE": "空闲",
     "UNREACH": "失联",
-    "AUTHFAIL": "鉴权失败",
+    "AUTHFAIL": "拒登",
 }
 
 

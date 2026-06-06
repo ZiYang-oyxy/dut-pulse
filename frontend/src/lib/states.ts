@@ -29,7 +29,7 @@ export const STATE_INFO: Record<State, StateInfo> = {
   IDLE_R: { label: "空跑", desc: "没人用却负载高,疑似系统任务(cron/apt)在空耗" },
   FREE: { label: "空闲", desc: "没人用、负载低——可以借" },
   UNREACH: { label: "失联", desc: "SSH 连不上 / 超时 / 无信号" },
-  AUTHFAIL: { label: "鉴权失败", desc: "SSH 通但登录被拒(密钥/账号问题)" },
+  AUTHFAIL: { label: "拒登", desc: "SSH 通但登录被拒(密钥/账号问题)" },
 };
 
 export const STALE_INFO: StateInfo = {
