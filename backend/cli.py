@@ -600,6 +600,8 @@ def cmd_dashboard(args: argparse.Namespace) -> int:
         state=args.state,
         q=args.q,
         window=args.window,
+        limit=1000,
+        offset=0,
     )
     items = [h.model_dump() for h in resp.hosts]
 

@@ -76,6 +76,9 @@ class HostListItem(BaseModel):
 class HostListResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     hosts: list[HostListItem]
+    total: int = 0
+    limit: int = 200
+    offset: int = 0
 
 
 class HostKpi(BaseModel):

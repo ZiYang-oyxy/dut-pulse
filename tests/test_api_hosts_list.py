@@ -18,7 +18,9 @@ async def test_list_empty(api_client) -> None:
     client, _, _, _ = api_client
     r = await client.get("/api/hosts")
     assert r.status_code == 200
-    assert r.json() == {"hosts": []}
+    body = r.json()
+    assert body["hosts"] == []
+    assert body["total"] == 0
 
 
 @pytest.mark.asyncio

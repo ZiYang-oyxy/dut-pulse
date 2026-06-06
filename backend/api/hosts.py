@@ -71,6 +71,8 @@ def list_hosts_endpoint(
     state: list[str] = Query(default=[]),  # noqa: B006,B008 — FastAPI 多值
     q: str | None = Query(default=None),
     window: Window = _DEFAULT_WINDOW,
+    limit: int = Query(default=200, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
 ) -> HostListResponse:
     if window not in WINDOW_SPECS:
         raise HTTPException(status_code=422, detail=f"invalid window: {window}")
@@ -101,7 +103,7 @@ def list_hosts_endpoint(
         args,
     ).fetchall()
     if not rows:
-        return HostListResponse(hosts=[])
+        return HostListResponse(hosts=[], total=0, limit=limit, offset=offset)
 
     host_ids = [r["id"] for r in rows]
 
@@ -120,6 +122,11 @@ def list_hosts_endpoint(
         kept_ids = [hid for hid in host_ids if cur_state_by_host[hid] in state]
     else:
         kept_ids = host_ids
+    # 分页发生在 state 过滤之后、heatmap/vacancy/login 聚合之前 ——
+    # 保证 total 反映过滤后总量,且只对本页 host 跑重聚合。
+    total = len(kept_ids)
+    page_ids = kept_ids[offset : offset + limit]
+    kept_ids = page_ids
     kept_set = set(kept_ids)
 
     now = int(time.time())
@@ -193,7 +200,7 @@ def list_hosts_endpoint(
             )
         )
 
-    return HostListResponse(hosts=items)
+    return HostListResponse(hosts=items, total=total, limit=limit, offset=offset)
 
 
 @router.get("/{host_id}", response_model=HostDetail)

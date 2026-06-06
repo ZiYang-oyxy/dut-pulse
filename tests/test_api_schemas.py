@@ -87,7 +87,7 @@ def test_settings_patch_allows_partial() -> None:
 
 def test_host_list_response_wraps_array() -> None:
     r = HostListResponse(hosts=[])
-    assert r.model_dump() == {"hosts": []}
+    assert r.model_dump() == {"hosts": [], "total": 0, "limit": 200, "offset": 0}
 
 
 def test_host_info_serializes_category_and_group() -> None:
