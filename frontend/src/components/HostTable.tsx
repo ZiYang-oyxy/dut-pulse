@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ChevronDown,
   ChevronUp,
@@ -171,6 +172,32 @@ export function HostTable({ hosts, loading = false }: Props) {
     return { normal: n, abnormal: a };
   }, [sorted]);
 
+  // Build flat virtualizable item list (normal rows, optional separator,
+  // abnormal rows). Hooks below MUST run on every render — keep them above
+  // the early returns to satisfy React's rules of hooks.
+  type ItemRow = { kind: "row"; host: HostListItem };
+  type ItemSep = { kind: "sep"; count: number };
+  type Item = ItemRow | ItemSep;
+  const items: Item[] = useMemo(() => {
+    const out: Item[] = [];
+    for (const h of normal) out.push({ kind: "row", host: h });
+    if (abnormal.length > 0) {
+      out.push({ kind: "sep", count: abnormal.length });
+      for (const h of abnormal) out.push({ kind: "row", host: h });
+    }
+    return out;
+  }, [normal, abnormal]);
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const ROW_PX = 44;
+  const rowVirtualizer = useVirtualizer({
+    count: items.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => ROW_PX,
+    overscan: 12,
+    initialRect: { width: 1000, height: 600 },
+  });
+
   if (loading) {
     return (
       <div
@@ -212,8 +239,31 @@ export function HostTable({ hosts, loading = false }: Props) {
     setSp(searchFromParams({ ...cur, ...next }), { replace: true });
   }
 
+  const virtualItems = rowVirtualizer.getVirtualItems();
+  const totalSize = rowVirtualizer.getTotalSize();
+  // First-render fallback: before useEffect measures the scroll container,
+  // getVirtualItems() is empty. For small lists we just render everything;
+  // for big lists we render a fixed initial window so users (and tests) see
+  // rows immediately rather than a blank table until the next layout pass.
+  const FIRST_RENDER_WINDOW = 60;
+  const usingFallback = virtualItems.length === 0 && items.length > 0;
+  const fallbackEnd = Math.min(items.length, FIRST_RENDER_WINDOW);
+  const renderedRange = usingFallback
+    ? Array.from({ length: fallbackEnd }, (_, i) => ({ index: i, start: 0, end: 0 }))
+    : virtualItems;
+  const paddingTop =
+    !usingFallback && virtualItems.length > 0 ? virtualItems[0].start : 0;
+  const paddingBottom =
+    !usingFallback && virtualItems.length > 0
+      ? totalSize - virtualItems[virtualItems.length - 1].end
+      : 0;
+
   return (
-    <div className="bg-surface border border-border rounded-lg shadow-panel overflow-x-auto">
+    <div
+      ref={scrollRef}
+      className="bg-surface border border-border rounded-lg shadow-panel overflow-auto"
+      style={{ maxHeight: "72vh" }}
+    >
       <table
         data-testid="host-table"
         className="w-full min-w-[880px]"
@@ -257,22 +307,32 @@ export function HostTable({ hosts, loading = false }: Props) {
           </tr>
         </thead>
         <tbody>
-          {normal.map((h) => (
-            <HostRow key={h.id} host={h} window={cur.window} />
-          ))}
-          {abnormal.length > 0 && (
-            <tr data-testid="group-sep-abnormal">
-              <td
-                colSpan={COLS.length}
-                className="px-3 pt-4 pb-1 font-mono text-[10px] tracking-[0.04em] text-fg-subtle"
-              >
-                ↳ 失联 / 沉寂 · {abnormal.length}
-              </td>
+          {paddingTop > 0 && (
+            <tr aria-hidden="true" style={{ height: paddingTop }}>
+              <td colSpan={COLS.length} />
             </tr>
           )}
-          {abnormal.map((h) => (
-            <HostRow key={h.id} host={h} window={cur.window} />
-          ))}
+          {renderedRange.map((vi) => {
+            const it = items[vi.index];
+            if (it.kind === "sep") {
+              return (
+                <tr key={`sep-${vi.index}`} data-testid="group-sep-abnormal">
+                  <td
+                    colSpan={COLS.length}
+                    className="px-3 pt-4 pb-1 font-mono text-[10px] tracking-[0.04em] text-fg-subtle"
+                  >
+                    ↳ 失联 / 沉寂 · {it.count}
+                  </td>
+                </tr>
+              );
+            }
+            return <HostRow key={it.host.id} host={it.host} window={cur.window} />;
+          })}
+          {paddingBottom > 0 && (
+            <tr aria-hidden="true" style={{ height: paddingBottom }}>
+              <td colSpan={COLS.length} />
+            </tr>
+          )}
         </tbody>
       </table>
     </div>

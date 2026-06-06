@@ -44,6 +44,17 @@ function withRouter(initial = "/") {
   };
 }
 
+describe("HostTable virtualization", () => {
+  it("only renders a windowed subset of rows for large lists", () => {
+    const hosts = Array.from({ length: 300 }, (_, i) => makeHost(i + 1, `h${i}`, 0.1));
+    render(<HostTable hosts={hosts} />, { wrapper: withRouter() });
+    const rows = screen.getAllByTestId(/^host-row-/);
+    // 视口 + overscan 通常不超过 60 行;远小于 300 即可。
+    expect(rows.length).toBeLessThan(120);
+    expect(rows.length).toBeGreaterThan(0);
+  });
+});
+
 describe("HostTable", () => {
   it("renders empty state with testid when no hosts", () => {
     render(<HostTable hosts={[]} />, { wrapper: withRouter() });
