@@ -23,13 +23,27 @@ describe("api client", () => {
     server.use(
       http.get("/api/hosts", ({ request }) => {
         received = new URL(request.url);
-        return HttpResponse.json({ hosts: [] });
+        return HttpResponse.json({ hosts: [], total: 0, limit: 200, offset: 0 });
       }),
     );
     await listHosts({ category: ["zhly"], state: ["BUSY", "FREE"], window: "7d" });
     expect(received?.searchParams.get("category")).toBe("zhly");
     expect(received?.searchParams.getAll("state")).toEqual(["BUSY", "FREE"]);
     expect(received?.searchParams.get("window")).toBe("7d");
+  });
+
+  it("listHosts forwards limit/offset", async () => {
+    let received: URL | undefined;
+    server.use(
+      http.get("/api/hosts", ({ request }) => {
+        received = new URL(request.url);
+        return HttpResponse.json({ hosts: [], total: 50, limit: 50, offset: 100 });
+      }),
+    );
+    const r = await listHosts({ limit: 50, offset: 100 });
+    expect(received?.searchParams.get("limit")).toBe("50");
+    expect(received?.searchParams.get("offset")).toBe("100");
+    expect(r.total).toBe(50);
   });
 
   it("throws ApiError on 4xx with body", async () => {

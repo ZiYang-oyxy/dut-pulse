@@ -52,6 +52,8 @@ export function listHosts(p: ListHostsParams = {}): Promise<HostListResponse> {
   }
   if (p.q) q.set("q", p.q);
   if (p.window) q.set("window", p.window);
+  if (p.limit != null) q.set("limit", String(p.limit));
+  if (p.offset != null) q.set("offset", String(p.offset));
   const qs = q.toString();
   return request<HostListResponse>("/api/hosts" + (qs ? `?${qs}` : ""));
 }

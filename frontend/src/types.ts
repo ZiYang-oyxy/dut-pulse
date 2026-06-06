@@ -49,6 +49,9 @@ export interface HostListItem {
 
 export interface HostListResponse {
   hosts: HostListItem[];
+  total: number;
+  limit?: number;
+  offset?: number;
 }
 
 export interface HostInfo {
@@ -137,6 +140,8 @@ export interface ListHostsParams {
   window?: Window;
   sort?: SortKey;
   sortDir?: SortDir;
+  limit?: number;
+  offset?: number;
 }
 
 export type SortKey =
