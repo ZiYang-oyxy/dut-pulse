@@ -1,2 +1,96 @@
-# Repo 后端抽象的占位 (Phase 3 后续 Task 才实现)。
-# 当前阶段只需要 pg_schema.sql 在这个包路径下被 docker compose / scripts 引用。
+"""持久化后端抽象。
+
+`Repo` 协议覆盖 collector / scheduler / api 真正会调用的数据访问操作。
+现实现两种后端:
+* `SqliteRepo` - 包装 backend.db 的现有同步实现 (开发/小规模默认)
+* `PgRepo`     - asyncpg 实现 (生产/PG+TimescaleDB)
+
+由 `make_repo(dsn)` 按 DSN scheme 选择:
+  sqlite:///path/to/db.sqlite
+  postgres://user:pass@host:port/db   (postgresql:// 同义)
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, Protocol
+
+if TYPE_CHECKING:
+    from backend.models import HostIn, HostOut, HostPatch, SampleIn, SampleRow
+
+
+class Repo(Protocol):
+    """后端无关的数据访问协议。
+
+    所有方法 async 以兼容 PgRepo (asyncpg);SqliteRepo 内部同步实现。
+    """
+
+    # ---------- lifecycle ----------
+    async def init(self) -> None: ...
+    async def close(self) -> None: ...
+
+    # ---------- hosts ----------
+    async def add_host(self, host: HostIn, *, now: int | None = None) -> HostOut: ...
+    async def get_host(self, host_id: int) -> HostOut | None: ...
+    async def get_host_by_target(self, ssh_target: str) -> HostOut | None: ...
+    async def list_hosts(self, *, enabled_only: bool = False) -> list[HostOut]: ...
+    async def update_host(
+        self, host_id: int, patch: HostPatch, *, now: int | None = None
+    ) -> HostOut | None: ...
+    async def delete_host(self, host_id: int) -> bool: ...
+
+    # ---------- samples (write path) ----------
+    async def insert_sample(self, host_id: int, s: SampleIn) -> int: ...
+    async def latest_sample(self, host_id: int) -> SampleRow | None: ...
+
+    # ---------- host_latest projection ----------
+    async def upsert_host_latest(self, host_id: int, **fields: Any) -> None: ...
+    async def get_host_latest_map(self, host_ids: list[int]) -> dict[int, dict[str, Any]]: ...
+
+    # ---------- state changes ----------
+    async def record_state_change(
+        self,
+        host_id: int,
+        ts: int,
+        from_state: str | None,
+        to_state: str,
+        who: str | None = None,
+    ) -> int: ...
+
+    # ---------- sessions ----------
+    async def upsert_session(
+        self,
+        host_id: int,
+        user: str,
+        from_ip: str | None,
+        tty: str | None,
+        login_ts: int,
+        logout_ts: int | None,
+    ) -> None: ...
+    async def latest_login_ts(self, host_id: int) -> int | None: ...
+    async def mark_open_sessions_closed(self, host_id: int, ts: int) -> int: ...
+
+    # ---------- boots ----------
+    async def upsert_boot(self, host_id: int, boot_ts: int) -> None: ...
+
+    # ---------- settings ----------
+    async def get_all_settings(self) -> dict[str, Any]: ...
+    async def update_settings(self, patch: dict[str, Any]) -> dict[str, Any]: ...
+
+    # ---------- prune ----------
+    async def prune_old_data(self, **kw: Any) -> Any: ...
+
+
+def make_repo(dsn: str) -> Repo:
+    """按 DSN scheme 构造 Repo 后端。"""
+    if dsn.startswith("sqlite:///"):
+        from backend.repo.sqlite_repo import SqliteRepo
+
+        return SqliteRepo(dsn)
+    if dsn.startswith(("postgres://", "postgresql://")):
+        from backend.repo.pg_repo import PgRepo
+
+        return PgRepo(dsn)
+    raise ValueError(f"unsupported DSN scheme: {dsn!r}")
+
+
+__all__ = ["Repo", "make_repo"]
