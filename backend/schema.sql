@@ -90,3 +90,16 @@ CREATE TABLE IF NOT EXISTS host_latest (
   top_user      TEXT,
   top_user_from TEXT
 );
+
+-- v7: materialized heatmap buckets — completed buckets only (their dominant
+-- state is settled and won't change). Trailing/incomplete bucket is queried
+-- live from samples by compute_heatmap.
+CREATE TABLE IF NOT EXISTS heatmap_buckets (
+  host_id      INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+  window_kind  TEXT NOT NULL,
+  bucket_start INTEGER NOT NULL,
+  state        TEXT NOT NULL,
+  PRIMARY KEY (host_id, window_kind, bucket_start)
+);
+CREATE INDEX IF NOT EXISTS idx_heatmap_buckets_window
+  ON heatmap_buckets(window_kind, bucket_start);

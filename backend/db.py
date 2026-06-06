@@ -20,7 +20,7 @@ from typing import Any, Final
 from backend.models import HostIn, HostOut, HostPatch, SampleIn, SampleRow
 from backend.settings_defaults import ALL_KEYS, DEFAULTS
 
-CURRENT_SCHEMA_VERSION: Final[int] = 6
+CURRENT_SCHEMA_VERSION: Final[int] = 7
 
 
 def _load_schema_sql() -> str:
@@ -119,6 +119,23 @@ def _migrate(conn: sqlite3.Connection) -> None:
             )
             conn.execute("PRAGMA user_version = 6")
             version = 6
+    if version < 7:
+        with conn:
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS heatmap_buckets (
+                  host_id      INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+                  window_kind  TEXT NOT NULL,
+                  bucket_start INTEGER NOT NULL,
+                  state        TEXT NOT NULL,
+                  PRIMARY KEY (host_id, window_kind, bucket_start)
+                );
+                CREATE INDEX IF NOT EXISTS idx_heatmap_buckets_window
+                  ON heatmap_buckets(window_kind, bucket_start);
+                """
+            )
+            conn.execute("PRAGMA user_version = 7")
+            version = 7
     if version > CURRENT_SCHEMA_VERSION:
         raise RuntimeError(
             f"DB schema version {version} > expected {CURRENT_SCHEMA_VERSION}; "

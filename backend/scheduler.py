@@ -29,6 +29,7 @@ from typing import Any
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
+from backend.api.heatmap import WINDOW_SPECS, rollup_heatmap
 from backend.backoff import next_due_ts
 from backend.collector import sample_many, sample_one
 from backend.db import get_all_settings, get_host, init_db, list_hosts, prune_old_data
@@ -105,6 +106,14 @@ class Scheduler:
             coalesce=True,
             max_instances=1,
             id="prune",
+        )
+        self._aps.add_job(
+            self._rollup_job,
+            "interval",
+            minutes=10,
+            coalesce=True,
+            max_instances=1,
+            id="rollup",
         )
         self._aps.start()
         self._started = True
@@ -240,6 +249,24 @@ class Scheduler:
             self._backoff[host_id] = (fails + 1, int(self._time()))
         else:
             self._backoff.pop(host_id, None)
+
+    async def _rollup_job(self) -> dict[str, int]:
+        """Materialize completed heatmap buckets across every supported window.
+        Idempotent — already-rolled buckets are skipped via INSERT OR IGNORE.
+        """
+        if self._conn is None:
+            self._conn = init_db(self.db_path)
+        now = int(self._time())
+        out: dict[str, int] = {}
+        for w in WINDOW_SPECS:
+            try:
+                inserted = rollup_heatmap(self._conn, window=w, now=now)  # type: ignore[arg-type]
+                out[w] = inserted
+            except Exception:  # noqa: BLE001
+                log.exception("rollup_heatmap failed for window=%s", w)
+                out[w] = 0
+        log.info("rollup: %s", out)
+        return out
 
     async def _prune_job(self) -> dict[str, Any]:
         if self._conn is None:

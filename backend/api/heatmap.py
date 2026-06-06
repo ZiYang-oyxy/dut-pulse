@@ -36,12 +36,15 @@ _PRIO_CASE = (
 EMPTY_BUCKET = "NONE"
 
 
-def compute_heatmap(
+def compute_heatmap_raw(
     conn: sqlite3.Connection,
     host_ids: list[int],
     window: Window,
     now: int,
 ) -> dict[int, list[str]]:
+    """Original full-scan implementation — picks dominant state per bucket from
+    raw samples across the entire window. Kept as the source of truth that
+    compute_heatmap (materialized + trailing) must match."""
     if window not in WINDOW_SPECS:
         raise ValueError(f"unknown window: {window}")
     if not host_ids:
@@ -51,10 +54,6 @@ def compute_heatmap(
     window_start = now - buckets * bucket_sec
 
     placeholders = ",".join("?" for _ in host_ids)
-    # dominant 直接在 SQL 选定:先按 (host, bucket) 聚合到 state,再用窗口函数按
-    # priority-rank 取每桶胜者(rn=1)。规模上来后,fetchall 行数从 N×buckets×states
-    # 降为 N×buckets,省去 Python 端 best 字典遍历。语义与原 Python 一致 —— 纯优先级,
-    # 不看计数 n(同桶同优先级不会有不同 state,故无需 n tiebreak)。
     sql = f"""
         WITH agg AS (
           SELECT host_id,
@@ -80,6 +79,177 @@ def compute_heatmap(
     rows = conn.execute(sql, args).fetchall()
 
     best: dict[tuple[int, int], str] = {(r["host_id"], r["bucket_idx"]): r["state"] for r in rows}
+
+    out: dict[int, list[str]] = {}
+    for hid in host_ids:
+        arr = [EMPTY_BUCKET] * buckets
+        for i in range(buckets):
+            v = best.get((hid, i))
+            if v is not None:
+                arr[i] = v
+        arr.reverse()
+        out[hid] = arr
+
+    return out
+
+
+def _bucket_start_for_idx(now: int, bucket_sec: int, idx: int) -> int:
+    """Bucket-start epoch for bucket_idx = (now - ts) // bucket_sec.
+
+    Inverse: a sample with ts in [now - (idx+1)*bucket_sec + 1, now - idx*bucket_sec]
+    falls in bucket_idx. We define bucket_start = now - (idx+1) * bucket_sec
+    (left edge), and "completed" iff bucket_start + bucket_sec <= now (trailing
+    bucket idx=0 is incomplete by definition until time advances).
+    """
+    return now - (idx + 1) * bucket_sec
+
+
+def rollup_heatmap(
+    conn: sqlite3.Connection,
+    *,
+    window: Window,
+    now: int,
+) -> int:
+    """Materialize dominant state for every completed bucket of every host in
+    the given window. Idempotent — uses INSERT OR IGNORE on the (host_id,
+    window_kind, bucket_start) primary key, so already-rolled buckets are
+    untouched. Returns inserted-row count.
+
+    A bucket is "completed" iff its end time (bucket_start + bucket_sec) is
+    strictly <= now. The trailing/incomplete bucket (idx=0) is never
+    materialized; compute_heatmap reads it live from samples.
+    """
+    if window not in WINDOW_SPECS:
+        raise ValueError(f"unknown window: {window}")
+    buckets, bucket_sec = WINDOW_SPECS[window]
+    # idx=0 is the trailing bucket (now-bucket_sec, now]. Completed buckets
+    # are idx in [1, buckets-1].
+    earliest_start = _bucket_start_for_idx(now, bucket_sec, buckets - 1)
+    latest_completed_start = _bucket_start_for_idx(now, bucket_sec, 1)
+    # Compute dominant per (host, completed-bucket) over raw samples.
+    sql = f"""
+        WITH agg AS (
+          SELECT host_id,
+                 (((? - ts) / ?) ) AS idx_int,
+                 state,
+                 {_PRIO_CASE} AS prio
+          FROM samples
+          WHERE ts >= ? AND ts < ?
+          GROUP BY host_id, idx_int, state
+        ),
+        ranked AS (
+          SELECT host_id, idx_int, state,
+                 ROW_NUMBER() OVER (
+                   PARTITION BY host_id, idx_int ORDER BY prio ASC
+                 ) AS rn
+          FROM agg
+        )
+        SELECT host_id, idx_int, state FROM ranked WHERE rn = 1
+    """
+    # Trailing bucket (idx 0) is excluded from rollup by upper-bound:
+    # samples with ts in [earliest_start, latest_completed_start + bucket_sec)
+    # i.e. ts < now - 0*bucket_sec but only those with idx >= 1 — easiest is
+    # ts < now - 0 (i.e. < now) and idx_int >= 1 (filter in Python).
+    rows = conn.execute(
+        sql,
+        (now, bucket_sec, earliest_start, now),
+    ).fetchall()
+    inserted = 0
+    with conn:
+        for r in rows:
+            idx = int(r["idx_int"])
+            if idx < 1 or idx >= buckets:
+                continue
+            bucket_start = _bucket_start_for_idx(now, bucket_sec, idx)
+            # Safety: re-confirm completed.
+            if bucket_start + bucket_sec > now:
+                continue
+            cur = conn.execute(
+                "INSERT OR IGNORE INTO heatmap_buckets(host_id, window_kind, "
+                "bucket_start, state) VALUES(?,?,?,?)",
+                (r["host_id"], window, bucket_start, r["state"]),
+            )
+            inserted += cur.rowcount
+    return inserted
+
+
+def compute_heatmap(
+    conn: sqlite3.Connection,
+    host_ids: list[int],
+    window: Window,
+    now: int,
+) -> dict[int, list[str]]:
+    """Read dominant state per bucket: materialized table for completed buckets,
+    fall back to raw samples for the trailing bucket (and any completed buckets
+    not yet rolled up — the rollup job runs every few minutes, so a fresh host
+    or a recently-restarted server may have unmaterialized completed buckets;
+    we cover them via a raw fallback as well).
+    """
+    if window not in WINDOW_SPECS:
+        raise ValueError(f"unknown window: {window}")
+    if not host_ids:
+        return {}
+
+    buckets, bucket_sec = WINDOW_SPECS[window]
+    window_start = now - buckets * bucket_sec
+
+    placeholders = ",".join("?" for _ in host_ids)
+
+    # 1) Read materialized completed buckets.
+    mat_rows = conn.execute(
+        f"SELECT host_id, bucket_start, state FROM heatmap_buckets "
+        f"WHERE window_kind = ? AND bucket_start >= ? AND bucket_start < ? "
+        f"AND host_id IN ({placeholders})",
+        (window, window_start, now, *host_ids),
+    ).fetchall()
+    best: dict[tuple[int, int], str] = {}
+    materialized_per_host: dict[int, set[int]] = {hid: set() for hid in host_ids}
+    for r in mat_rows:
+        idx = (now - r["bucket_start"]) // bucket_sec - 1
+        if 0 <= idx < buckets:
+            best[(r["host_id"], idx)] = r["state"]
+            materialized_per_host[r["host_id"]].add(idx)
+
+    # 2) Trailing bucket (idx=0) is never materialized. Always query its raw
+    #    samples via a tight ts range — that's the steady-state hot path once
+    #    rollup is caught up. We also include any unmaterialized completed
+    #    buckets in the same pass (safety net for fresh hosts / stale rollup).
+    trailing_start = now - bucket_sec
+    raw_sql = f"""
+        WITH agg AS (
+          SELECT host_id,
+                 CAST((? - ts) / ? AS INTEGER) AS bucket_idx,
+                 state,
+                 {_PRIO_CASE} AS prio
+          FROM samples
+          WHERE host_id IN ({placeholders})
+            AND ts >= ? AND ts < ?
+          GROUP BY host_id, bucket_idx, state
+        ),
+        ranked AS (
+          SELECT host_id, bucket_idx, state,
+                 ROW_NUMBER() OVER (
+                   PARTITION BY host_id, bucket_idx ORDER BY prio ASC
+                 ) AS rn
+          FROM agg
+        )
+        SELECT host_id, bucket_idx, state FROM ranked WHERE rn = 1
+    """
+    # If every host has every completed bucket materialized, we can scan only
+    # the trailing bucket. Otherwise widen to the full window so the safety
+    # net catches gaps.
+    fully_materialized = all(
+        len(materialized_per_host[hid]) == buckets - 1 for hid in host_ids
+    )
+    raw_lo = trailing_start if fully_materialized else window_start
+    raw_args: list[Any] = [now, bucket_sec, *host_ids, raw_lo, now]
+    raw_rows = conn.execute(raw_sql, raw_args).fetchall()
+    for r in raw_rows:
+        key = (r["host_id"], r["bucket_idx"])
+        # Don't overwrite a materialized completed bucket; matters only if a
+        # late sample lands in a completed bucket after rollup, which is rare
+        # and the materialized value is the rollup-time truth.
+        best.setdefault(key, r["state"])
 
     out: dict[int, list[str]] = {}
     for hid in host_ids:
