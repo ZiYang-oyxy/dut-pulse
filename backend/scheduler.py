@@ -29,9 +29,12 @@ from typing import Any
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
+from backend.backoff import next_due_ts
 from backend.collector import sample_many, sample_one
 from backend.db import get_all_settings, get_host, init_db, list_hosts, prune_old_data
 from backend.ssh_runner import SshExecutor
+
+BACKOFF_CAP_SEC = 1800
 
 log = logging.getLogger("dut_pulse.scheduler")
 
@@ -63,6 +66,7 @@ class Scheduler:
         self._workers: list[asyncio.Task[None]] = []
         self._idle_event: asyncio.Event = asyncio.Event()
         self._idle_event.set()
+        self._backoff: dict[int, tuple[int, int]] = {}
         self._tick_lock = asyncio.Lock()
         self._last_prune_ts: int = 0
         self._started = False
@@ -203,9 +207,16 @@ class Scheduler:
                 # 旧路径(无 worker 池):保持同步语义,便于兼容旧测试。
                 await sample_many(hosts, self.executor, self._conn, cfg, now=int(t0))
                 return TickResult(sampled=len(hosts), elapsed_sec=self._time() - t0)
+            now_ts = int(t0)
+            base_interval = int(cfg.get("sample_interval_sec", 60))
             n = 0
             for h in hosts:
                 if h.id in self._inflight:
+                    continue
+                fails, last = self._backoff.get(h.id, (0, 0))
+                if fails and now_ts < next_due_ts(
+                    fails, last_ts=last, base=base_interval, cap=BACKOFF_CAP_SEC
+                ):
                     continue
                 self._inflight.add(h.id)
                 self._normal_q.put_nowait(h.id)
@@ -221,7 +232,14 @@ class Scheduler:
         if host is None:
             return
         cfg = get_all_settings(self._conn)
-        await sample_one(host, self.executor, self._conn, cfg, now=int(self._time()))
+        result = await sample_one(
+            host, self.executor, self._conn, cfg, now=int(self._time())
+        )
+        if result.state == "UNREACH":
+            fails, _ = self._backoff.get(host_id, (0, 0))
+            self._backoff[host_id] = (fails + 1, int(self._time()))
+        else:
+            self._backoff.pop(host_id, None)
 
     async def _prune_job(self) -> dict[str, Any]:
         if self._conn is None:
