@@ -1,0 +1,39 @@
+name: dut-pulse-pg
+
+services:
+  timescaledb:
+    # PG 16 + TimescaleDB 官方镜像。tag 锁定主版本,避免 latest 漂移。
+    image: timescale/timescaledb:latest-pg16
+    container_name: dut-pulse-pg
+    restart: unless-stopped
+
+    # 仅绑 127.0.0.1 -> 默认仅本机/SSH tunnel 可达。需要本地直连用 ssh -L 转发。
+    ports:
+      - "127.0.0.1:${PG_PORT:-5432}:5432"
+
+    environment:
+      POSTGRES_DB: ${PG_DB:-dutpulse}
+      POSTGRES_USER: ${PG_USER:-dutpulse}
+      POSTGRES_PASSWORD: ${PG_PASSWORD:?PG_PASSWORD must be set in .env}
+      # Timescale 镜像默认会在 initdb 时启用扩展,但建表脚本里也再 CREATE EXTENSION 一遍以幂等。
+      TS_TUNE_MEMORY: ${TS_TUNE_MEMORY:-4GB}
+      TS_TUNE_NUM_CPUS: ${TS_TUNE_NUM_CPUS:-2}
+
+    volumes:
+      # 数据目录: 由 .env 的 PG_DATA_DIR 决定,部署时建议放 /data00/... 同盘。
+      - ${PG_DATA_DIR:?PG_DATA_DIR must be set in .env}:/var/lib/postgresql/data
+
+    # 健康检查: pg_isready,容器 healthy 后再让 schema 应用。
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PG_USER:-dutpulse} -d ${PG_DB:-dutpulse}"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+    # 适度限制日志体积,避免容器日志撑爆磁盘。
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
