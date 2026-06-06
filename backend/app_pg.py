@@ -194,6 +194,8 @@ def create_pg_app(dsn: str) -> FastAPI:
         now = int(time.time())
         window_start = now - buckets * bucket_sec
 
+        import json as _json  # 函数内统一可见
+
         # ---- where clause ----
         where: list[str] = ["h.enabled = TRUE"]
         args: list[Any] = []
@@ -208,7 +210,6 @@ def create_pg_app(dsn: str) -> FastAPI:
             where.append(f"h.group_name = ${i}")
             args.append(group); i += 1
         if tag:
-            import json as _json
             where.append(f"h.tags @> ${i}::jsonb")
             args.append(_json.dumps([tag])); i += 1
         if q:
@@ -309,8 +310,35 @@ def create_pg_app(dsn: str) -> FastAPI:
                     arr_b.reverse()
                     reboot_hm[hid] = arr_b
 
-        # ---- assemble output ----
-        import json as _json
+                # ---- last_login per host (用于 stale 判定 + current.last_login_ts) ----
+                ll_rows = await c.fetch(
+                    """
+                    SELECT host_id, MAX(login_ts) AS ll
+                    FROM sessions
+                    WHERE host_id = ANY($1::bigint[])
+                    GROUP BY host_id
+                    """,
+                    host_ids,
+                )
+                last_login: dict[int, int] = {r["host_id"]: r["ll"] for r in ll_rows if r["ll"] is not None}
+            else:
+                last_login = {}
+
+            # ---- stale_threshold from settings ----
+            stale_days_v = await c.fetchval("SELECT value FROM settings WHERE key='stale_days'")
+            from backend.settings_defaults import DEFAULTS as _DEFAULTS
+            if stale_days_v is None:
+                _stale_days = int(_DEFAULTS["stale_days"])
+            else:
+                _stale_days = int(_json.loads(stale_days_v) if isinstance(stale_days_v, str) else stale_days_v)
+            stale_threshold = _stale_days * 86400
+
+        # ---- assemble output (契约对齐 backend.api.hosts) ----
+        def _cpu_busy_pct(load_5m: Any, nproc: Any) -> Any:
+            if load_5m is None or nproc is None or not nproc:
+                return None
+            return round(min(100.0, (load_5m / nproc) * 100.0), 1)
+
         hosts_out: list[dict[str, Any]] = []
         for r in host_rows:
             d = dict(r)
@@ -325,57 +353,178 @@ def create_pg_app(dsn: str) -> FastAPI:
             else:
                 tags_v = tags_raw
             hid = d["id"]
-            hosts_out.append({
-                "id": hid,
-                "hostname": d["hostname"],
-                "ssh_target": d["ssh_target"],
-                "category": d.get("category"),
-                "group_name": d.get("group_name"),
-                "tags": tags_v,
-                "enabled": bool(d.get("enabled")),
-                "state": d.get("latest_state") or "UNREACH",
-                "ts": d.get("latest_ts"),
-                "reachable": bool(d.get("latest_reachable")) if d.get("latest_reachable") is not None else False,
+            ll = last_login.get(hid)
+            stale = (ll is None) or ((now - ll) > stale_threshold)
+            cur_state = d.get("latest_state") or "UNREACH"
+            current = {
+                "load_ratio": d.get("latest_load_ratio"),
                 "load_5m": d.get("latest_load_5m"),
                 "nproc": d.get("latest_nproc"),
-                "load_ratio": d.get("latest_load_ratio"),
-                "disk_root_pct": d.get("latest_disk_root_pct"),
-                "mem_used_pct": d.get("latest_mem_used_pct"),
                 "active_users": d.get("latest_active_users"),
                 "min_idle_sec": d.get("latest_min_idle_sec"),
                 "top_user": d.get("latest_top_user"),
                 "top_user_from": d.get("latest_top_user_from"),
+                "disk_root_pct": d.get("latest_disk_root_pct"),
+                "cpu_busy_pct": _cpu_busy_pct(d.get("latest_load_5m"), d.get("latest_nproc")),
+                "mem_used_pct": d.get("latest_mem_used_pct"),
+                "last_login_ts": ll,
+            }
+            hosts_out.append({
+                "id": hid,
+                "hostname": d["hostname"],
+                "ssh_target": d["ssh_target"],
+                "jump_target": d.get("jump_target"),
+                "category": d.get("category"),
+                # 注意:前端字段是 `group`,不是 group_name
+                "group": d.get("group_name"),
+                "tags": tags_v,
+                "state": cur_state,
+                "stale": stale,
+                "current": current,
                 "heatmap": heatmap.get(hid, ["NONE"] * buckets),
+                "vacancy_rate": None,
                 "login_heatmap": login_hm.get(hid, [0] * buckets),
                 "reboot_heatmap": reboot_hm.get(hid, [0] * buckets),
             })
-        return {"hosts": hosts_out, "total": total, "window": window}
+        return {"hosts": hosts_out, "total": total, "window": window, "limit": limit, "offset": offset}
 
-    # ---- single host detail ----
+    # ---- single host detail (契约对齐 backend.api.hosts.host_detail_endpoint) ----
     @app.get("/api/hosts/{host_id}")
-    async def get_host(host_id: int) -> dict[str, Any]:
+    async def get_host(host_id: int, window: str = Query("7d")) -> dict[str, Any]:
         repo: PgRepo = app.state.repo  # type: ignore[assignment]
+        WINDOW_SPECS = {"24h": (24, 3600), "7d": (84, 7200), "30d": (30, 86400)}
+        if window not in WINDOW_SPECS:
+            raise HTTPException(422, f"invalid window: {window}")
+        buckets, bucket_sec = WINDOW_SPECS[window]
+        now = int(time.time())
+        window_start = now - buckets * bucket_sec
+
+        import json as _json
         async with repo.pool.acquire() as c:
-            host = await c.fetchrow(
-                """
-                SELECT h.*, hl.ts AS latest_ts, hl.state AS latest_state,
-                       hl.reachable AS latest_reachable
-                FROM hosts h LEFT JOIN host_latest hl ON hl.host_id=h.id
-                WHERE h.id=$1
-                """,
-                host_id,
-            )
+            host = await c.fetchrow("SELECT * FROM hosts WHERE id=$1", host_id)
             if host is None:
                 raise HTTPException(404, "host not found")
-            recent = await c.fetch(
-                'SELECT * FROM sessions WHERE host_id=$1 ORDER BY login_ts DESC LIMIT 10',
+            latest = await c.fetchrow(
+                "SELECT * FROM samples WHERE host_id=$1 ORDER BY ts DESC LIMIT 1",
                 host_id,
             )
-            changes = await c.fetch(
-                "SELECT * FROM state_changes WHERE host_id=$1 ORDER BY ts DESC LIMIT 50",
+            win_row = await c.fetchrow(
+                'SELECT COUNT(*) AS logins, COUNT(DISTINCT "user") AS users '
+                "FROM sessions WHERE host_id=$1 AND login_ts>=$2",
+                host_id, window_start,
+            )
+            changes_rows = await c.fetch(
+                "SELECT ts, to_state FROM state_changes WHERE host_id=$1 AND ts>=$2 "
+                "ORDER BY ts DESC",
+                host_id, window_start,
+            )
+            sess_rows = await c.fetch(
+                'SELECT "user", from_ip, login_ts, logout_ts FROM sessions '
+                "WHERE host_id=$1 ORDER BY login_ts DESC LIMIT 10",
                 host_id,
             )
-        import json as _json
+            ll_v = await c.fetchval(
+                "SELECT MAX(login_ts) FROM sessions WHERE host_id=$1", host_id
+            )
+            stale_days_v = await c.fetchval(
+                "SELECT value FROM settings WHERE key='stale_days'"
+            )
+
+        from backend.settings_defaults import DEFAULTS as _DEF
+        stale_days = (
+            int(_DEF["stale_days"]) if stale_days_v is None
+            else int(_json.loads(stale_days_v) if isinstance(stale_days_v, str) else stale_days_v)
+        )
+
+        cur_state = latest["state"] if latest else "UNREACH"
+        reasons: list[str] = []
+        if latest is not None and latest["reasons_json"]:
+            try:
+                rj = latest["reasons_json"]
+                parsed = _json.loads(rj) if isinstance(rj, str) else rj
+                if isinstance(parsed, list):
+                    reasons = [str(x) for x in parsed]
+            except (ValueError, TypeError):
+                reasons = []
+
+        def _cpu_busy_pct(load_5m: Any, nproc: Any) -> Any:
+            if load_5m is None or nproc is None or not nproc:
+                return None
+            return round(min(100.0, (load_5m / nproc) * 100.0), 1)
+
+        kpi = {
+            "load_ratio": latest["load_ratio"] if latest else None,
+            "load_5m": latest["load_5m"] if latest else None,
+            "nproc": latest["nproc"] if latest else None,
+            "active_users": latest["active_users"] if latest else None,
+            "min_idle_sec": latest["min_idle_sec"] if latest else None,
+            "disk_root_pct": latest["disk_root_pct"] if latest else None,
+            "disk_root_free_gb": None,
+            "cpu_busy_pct": _cpu_busy_pct(
+                latest["load_5m"] if latest else None,
+                latest["nproc"] if latest else None,
+            ),
+            "mem_used_pct": latest["mem_used_pct"] if latest else None,
+            "users_7d": int(win_row["users"] or 0),
+            "logins_7d": int(win_row["logins"] or 0),
+        }
+
+        # ---- timeline 合并 (与 backend.api.hosts 同算法) ----
+        changes_asc = list(reversed(list(changes_rows)))
+        raw_segs: list[tuple[int, str, int]] = []
+        for i, ch in enumerate(changes_asc):
+            next_ts = changes_asc[i + 1]["ts"] if i + 1 < len(changes_asc) else now
+            raw_segs.append((ch["ts"], ch["to_state"], max(0, next_ts - ch["ts"])))
+        short_thr = max(1, bucket_sec // 60)
+        merged: list[list[Any]] = []
+        for ts, st, dur in raw_segs:
+            if merged and merged[-1][1] == st:
+                merged[-1][2] += dur
+            elif merged and dur < short_thr:
+                merged[-1][2] += dur
+            else:
+                merged.append([ts, st, dur])
+        compacted: list[list[Any]] = []
+        for seg in merged:
+            if compacted and compacted[-1][1] == seg[1]:
+                compacted[-1][2] += seg[2]
+            else:
+                compacted.append(seg)
+        MAX_SEGS = 1000
+        if len(compacted) > MAX_SEGS:
+            keep_idx = set(
+                sorted(range(len(compacted)), key=lambda k: compacted[k][2], reverse=True)[
+                    : MAX_SEGS - 1
+                ]
+            )
+            keep_idx.add(0)
+            squeezed: list[list[Any]] = []
+            for i, seg in enumerate(compacted):
+                if i in keep_idx and (not squeezed or squeezed[-1][1] != seg[1]):
+                    squeezed.append(seg)
+                elif squeezed:
+                    squeezed[-1][2] += seg[2]
+                else:
+                    squeezed.append(seg)
+            compacted = squeezed
+        timeline = [
+            {"ts": ts, "state": st, "duration_sec": dur} for ts, st, dur in compacted
+        ]
+
+        sessions: list[dict[str, Any]] = []
+        for s in sess_rows:
+            logout = s["logout_ts"]
+            end = logout if logout is not None else now
+            sessions.append({
+                "user": s["user"],
+                "from_ip": s["from_ip"],
+                "login_ts": s["login_ts"],
+                "logout_ts": logout,
+                "duration_sec": max(0, end - s["login_ts"]),
+                "alive": (logout is None),
+            })
+
+        stale = (ll_v is None) or ((now - ll_v) > stale_days * 86400)
         d = dict(host)
         tags_raw = d.get("tags")
         if isinstance(tags_raw, str):
@@ -385,18 +534,25 @@ def create_pg_app(dsn: str) -> FastAPI:
                 tags_v = []
         else:
             tags_v = tags_raw or []
+
         return {
-            "id": d["id"],
-            "hostname": d["hostname"],
-            "ssh_target": d["ssh_target"],
-            "category": d.get("category"),
-            "group_name": d.get("group_name"),
-            "tags": tags_v,
-            "enabled": bool(d.get("enabled")),
-            "state": d.get("latest_state") or "UNREACH",
-            "ts": d.get("latest_ts"),
-            "recent_sessions": [dict(r) for r in recent],
-            "state_changes": [dict(r) for r in changes],
+            "host": {
+                "id": d["id"],
+                "hostname": d["hostname"],
+                "ssh_target": d["ssh_target"],
+                "jump_target": d.get("jump_target"),
+                "category": d.get("category"),
+                "group": d.get("group_name"),
+                "tags": tags_v,
+                "enabled": bool(d.get("enabled")),
+                "notes": d.get("notes"),
+                "state": cur_state,
+                "stale": stale,
+            },
+            "kpi": kpi,
+            "reasons": reasons,
+            "timeline": timeline,
+            "sessions": sessions,
         }
 
     # ---- settings (read-only on PG stub) ----
@@ -404,6 +560,44 @@ def create_pg_app(dsn: str) -> FastAPI:
     async def get_settings() -> dict[str, Any]:
         repo: PgRepo = app.state.repo  # type: ignore[assignment]
         return await repo.get_all_settings()
+
+    # ---- static frontend (production) ----
+    # 与 backend.app 同一份逻辑:dist/index.html 在 → 挂 SPA fallback。
+    # SPA catch-all 必须最末注册,否则吞 API 路由。
+    from pathlib import Path as _Path
+
+    _static_dir = _Path(__file__).resolve().parent.parent / "frontend" / "dist"
+    _index_file = _static_dir / "index.html"
+    if _index_file.exists():
+        from fastapi.responses import FileResponse
+        from fastapi.staticfiles import StaticFiles
+        from starlette.exceptions import HTTPException as _StarletteHTTPException
+
+        _assets = _static_dir / "assets"
+        if _assets.exists():
+            app.mount("/assets", StaticFiles(directory=str(_assets)), name="assets")
+        app.mount(
+            "/_static",
+            StaticFiles(directory=str(_static_dir)),
+            name="static_root",
+        )
+
+        @app.get("/favicon.svg", include_in_schema=False)
+        async def _favicon() -> FileResponse:
+            fav = _static_dir / "favicon.svg"
+            if fav.exists():
+                return FileResponse(str(fav), media_type="image/svg+xml")
+            return FileResponse(str(_index_file))
+
+        @app.get("/{full_path:path}", include_in_schema=False)
+        async def _spa_fallback(full_path: str) -> FileResponse:
+            if full_path.startswith(("api/", "health")):
+                raise _StarletteHTTPException(status_code=404, detail="Not Found")
+            return FileResponse(str(_index_file), media_type="text/html")
+
+        log.info("app_pg: mounted SPA frontend at / (dir=%s)", _static_dir)
+    else:
+        log.info("app_pg: frontend dist not found at %s — static mount skipped", _static_dir)
 
     return app
 
