@@ -60,6 +60,34 @@
     line-height: 1.45;
     font-family: Geist, Inter, system-ui, sans-serif;
   }
+
+  /* 滚动条 —— 深墨青底色上,浏览器默认白色滚动条非常突兀。
+     用 surface-2/3 调色让滚动条与背景融合,hover 时弱主色提示。
+     WebKit(Chrome/Safari/Edge)+ Firefox 双套覆盖。 */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--surface-3) transparent;
+  }
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: var(--surface-3);
+    border-radius: 6px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background: rgba(0, 224, 164, 0.35);
+    background-clip: padding-box;
+  }
+  *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
 }
 
 .osc-glow {
