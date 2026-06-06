@@ -2,20 +2,16 @@
 
 Public surface:
 
-    sched = Scheduler(db_path_or_repo, executor)
+    sched = Scheduler(repo, executor)
     await sched.start()
     ...
     await sched.shutdown()
-
-The first positional argument can be:
-  * a path / DSN string / Path-like → internally wrapped in SqliteRepo
-  * an already-constructed Repo (SqliteRepo / PgRepo) → used as-is
 
 Test-friendly entry points:
     await sched.start_workers(concurrency=N)   # 启动 worker 池(start() 会调用)
     await sched.tick_once()                     # 把 enabled host 入队;返回入队数
     await sched.enqueue_priority(host_id)
-    await sched.drain_priority()                # 兼容旧测试:同步消化优先队列
+    await sched.drain_priority()                # 同步消化优先队列(workers 未启动时使用)
     await sched.wait_idle()                     # 测试辅助:等所有队列+inflight 排空
 """
 
@@ -27,16 +23,13 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path
 from typing import Any
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
-from backend.api.heatmap import WINDOW_SPECS, rollup_heatmap
 from backend.backoff import next_due_ts
 from backend.collector import sample_many, sample_one
 from backend.repo import Repo
-from backend.repo.sqlite_repo import SqliteRepo
 from backend.ssh_runner import SshExecutor
 
 BACKOFF_CAP_SEC = 1800
@@ -52,36 +45,17 @@ class TickResult:
     elapsed_sec: float
 
 
-def _is_repo(x: Any) -> bool:
-    """Quack-test for Repo: must have async list_hosts + get_all_settings."""
-    return hasattr(x, "list_hosts") and hasattr(x, "get_all_settings")
-
-
 class Scheduler:
     def __init__(
         self,
-        db_path_or_repo: str | Path | Repo,
+        repo: Repo,
         executor: SshExecutor,
         *,
         time_provider: Callable[[], float] = time.time,
     ) -> None:
         self.executor = executor
         self._time = time_provider
-        if _is_repo(db_path_or_repo):
-            self._repo: Repo = db_path_or_repo  # type: ignore[assignment]
-            self._owns_repo = False  # caller manages init/close
-            # 与原 SQLite 路径对齐:rollup 走 sqlite raw conn
-            self._db_path: str | None = None
-        else:
-            # path-like → wrap in SqliteRepo (DSN form sqlite:///<abs>)
-            p = str(db_path_or_repo)
-            if not p.startswith("sqlite:///"):
-                # 历史 API:可能是裸路径,转成 DSN
-                p_abs = Path(p).expanduser().resolve()
-                p = f"sqlite:///{p_abs}"
-            self._repo = SqliteRepo(p)
-            self._owns_repo = True
-            self._db_path = str(db_path_or_repo)
+        self._repo: Repo = repo
         self._aps: AsyncIOScheduler | None = None
         self._normal_q: asyncio.Queue[int] = asyncio.Queue()
         self._priority_q: asyncio.Queue[int] = asyncio.Queue()
@@ -98,15 +72,6 @@ class Scheduler:
     @property
     def repo(self) -> Repo:
         return self._repo
-
-    # backwards-compat: a few old tests / paths expected `sched._conn` (a
-    # sqlite connection). Give them the underlying SqliteRepo conn when we
-    # own a SqliteRepo; for PG it stays None.
-    @property
-    def _conn(self):  # type: ignore[no-untyped-def]
-        if isinstance(self._repo, SqliteRepo) and self._repo._conn is not None:  # noqa: SLF001
-            return self._repo._conn  # noqa: SLF001
-        return None
 
     async def _ensure_repo(self) -> None:
         if not self._repo_inited:
@@ -147,17 +112,6 @@ class Scheduler:
             max_instances=1,
             id="prune",
         )
-        # rollup_job 仅 SQLite 后端启用 (rollup_heatmap 需 sqlite conn)。
-        # PG 后端目前在 read 路径直接 raw 查询,不需要预聚合。
-        if isinstance(self._repo, SqliteRepo):
-            self._aps.add_job(
-                self._rollup_job,
-                "interval",
-                minutes=10,
-                coalesce=True,
-                max_instances=1,
-                id="rollup",
-            )
         self._aps.start()
         self._started = True
         log.info(
@@ -185,9 +139,6 @@ class Scheduler:
                 await close()
             except Exception:  # noqa: BLE001
                 log.exception("executor close error")
-        if self._owns_repo and self._repo_inited:
-            await self._repo.close()
-            self._repo_inited = False
         self._started = False
         log.info("scheduler stopped")
 
@@ -204,7 +155,7 @@ class Scheduler:
             self._priority_q.put_nowait(host_id)
 
     async def drain_priority(self) -> int:
-        """兼容旧调用方:同步消化 priority 队列(workers 未启动时使用)。"""
+        """同步消化 priority 队列(workers 未启动时使用)。"""
         count = 0
         while not self._priority_q.empty():
             hid = self._priority_q.get_nowait()
@@ -292,27 +243,6 @@ class Scheduler:
         else:
             self._backoff.pop(host_id, None)
 
-    async def _rollup_job(self) -> dict[str, int]:
-        """Materialize completed heatmap buckets across every supported window.
-        Idempotent — already-rolled buckets are skipped via INSERT OR IGNORE.
-        SQLite-only path; PG instances skip rollup_job at start().
-        """
-        await self._ensure_repo()
-        if not isinstance(self._repo, SqliteRepo):
-            return {}
-        now = int(self._time())
-        out: dict[str, int] = {}
-        conn = self._repo._conn  # noqa: SLF001
-        for w in WINDOW_SPECS:
-            try:
-                inserted = rollup_heatmap(conn, window=w, now=now)  # type: ignore[arg-type]
-                out[w] = inserted
-            except Exception:  # noqa: BLE001
-                log.exception("rollup_heatmap failed for window=%s", w)
-                out[w] = 0
-        log.info("rollup: %s", out)
-        return out
-
     async def _prune_job(self) -> dict[str, Any]:
         await self._ensure_repo()
         cfg = await self._repo.get_all_settings()
@@ -324,12 +254,7 @@ class Scheduler:
         )
         self._last_prune_ts = now
         log.info("prune: %s", res)
-        # 既支持 sqlite 的 PruneResult dataclass,也支持 pg 返回的 dict。
-        get = (
-            (lambda k: getattr(res, k, 0))
-            if hasattr(res, "deleted_samples")
-            else (lambda k: res.get(k, 0))
-        )
+        get = (lambda k: res.get(k, 0)) if isinstance(res, dict) else (lambda k: getattr(res, k, 0))
         return {
             "deleted_samples": get("deleted_samples"),
             "stripped_raw": get("stripped_raw"),

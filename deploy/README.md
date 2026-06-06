@@ -16,7 +16,7 @@ journalctl -u dut-pulse --since '10 min ago'
 
 ## Config knobs (edit unit + reload)
 - 端口:改 `ExecStart` 的 `--port`
-- DB 路径:改 `Environment=DUT_PULSE_DB=...`(同时移动文件 + 修改 `ReadWritePaths`)
+- 数据库:改 `Environment=DUT_PULSE_DSN=postgres://...`(由 `scripts/install.sh` 渲染 `__DUT_PULSE_DSN__` 占位写入)
 - 用户:改 `User=` 和 `Group=`,确保该用户在每台目标主机都有 `~/.ssh/authorized_keys` 免密
 
 改完:

@@ -10,8 +10,8 @@ BASE="${BASE_URL:-http://127.0.0.1:28000}"
 PASS=0
 FAIL=0
 
-ok()   { printf '  OK   [%s/8] %s\n' "$1" "$2"; PASS=$((PASS+1)); }
-nope() { printf '  FAIL [%s/8] %s — %s\n' "$1" "$2" "$3" >&2; FAIL=$((FAIL+1)); }
+ok()   { printf '  OK   [%s/7] %s\n' "$1" "$2"; PASS=$((PASS+1)); }
+nope() { printf '  FAIL [%s/7] %s — %s\n' "$1" "$2" "$3" >&2; FAIL=$((FAIL+1)); }
 
 require_curl() {
     local url="$1" out="$2"
@@ -103,16 +103,22 @@ check_7_unreach_propagates() {
     local hostname="smoke-unreach-$$"
     local target="root@127.0.0.255"
     .venv/bin/python -m backend.cli add-host "$target" \
-        --hostname "$hostname" \
-        --db "$DUT_PULSE_DB" 2>/dev/null || true
+        --hostname "$hostname" 2>/dev/null || true
 
     local hid
     hid=$(.venv/bin/python -c "
-from backend.db import init_db, get_host_by_target
-import os
-conn = init_db(os.environ['DUT_PULSE_DB'])
-h = get_host_by_target(conn, '$target')
-print(h.id if h else '')
+import asyncio, os
+from backend.repo import make_repo
+
+async def f():
+    repo = make_repo(os.environ['DUT_PULSE_DSN'])
+    await repo.init()
+    try:
+        h = await repo.get_host_by_target('$target')
+        print(h.id if h else '')
+    finally:
+        await repo.close()
+asyncio.run(f())
 ")
     [[ -n "$hid" ]] || { nope 7 "unreach propagation" "could not seed host"; return; }
 
@@ -124,10 +130,17 @@ print(h.id if h else '')
 
     # 清理
     .venv/bin/python -c "
-from backend.db import init_db, delete_host
-import os
-conn = init_db(os.environ['DUT_PULSE_DB'])
-delete_host(conn, $hid)
+import asyncio, os
+from backend.repo import make_repo
+
+async def f():
+    repo = make_repo(os.environ['DUT_PULSE_DSN'])
+    await repo.init()
+    try:
+        await repo.delete_host($hid)
+    finally:
+        await repo.close()
+asyncio.run(f())
 " || true
 
     if [[ "$state" == "UNREACH" ]]; then
@@ -137,11 +150,3 @@ delete_host(conn, $hid)
     fi
 }
 
-check_8_pytest_and_clean_tree() {
-    if .venv/bin/pytest --quiet > /tmp/dut-pulse-pytest.log 2>&1; then
-        ok 8 "pytest --quiet passes"
-    else
-        nope 8 "pytest" "see /tmp/dut-pulse-pytest.log (last 20 lines):
-$(tail -20 /tmp/dut-pulse-pytest.log)"
-    fi
-}

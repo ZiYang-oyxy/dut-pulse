@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
 # DUT Pulse frontend smoke —— 起后端 + 前端 dev,curl 入口和代理。
+# 需要 $DUT_PULSE_DSN 指向一个 PG 实例。
 set -euo pipefail
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 cd "$REPO"
 
+: "${DUT_PULSE_DSN:?must set DUT_PULSE_DSN=postgres://...}"
+
 API_PORT="${API_PORT:-28000}"
 WEB_PORT="${WEB_PORT:-5173}"
 TMP=$(mktemp -d)
-DB="$TMP/db.sqlite"
 
 cleanup() {
     rc=$?
     [ -n "${API_PID:-}" ] && kill "$API_PID" 2>/dev/null || true
     [ -n "${WEB_PID:-}" ] && kill "$WEB_PID" 2>/dev/null || true
-    # also kill any stray vite process holding the port (subshell child not in pgid)
     if command -v lsof >/dev/null 2>&1; then
         pids=$(lsof -ti :"$WEB_PORT" 2>/dev/null || true)
         [ -n "$pids" ] && kill -9 $pids 2>/dev/null || true
@@ -26,17 +27,27 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# 1) seed DB
+# 1) seed (idempotent)
 .venv/bin/python -c "
-from backend.db import init_db, add_host
+import asyncio, os
+from backend.repo import make_repo
 from backend.models import HostIn
-conn = init_db('$DB')
-add_host(conn, HostIn(hostname='smoke', ssh_target='root@127.0.0.1'))
-print('seeded')
+
+async def seed():
+    repo = make_repo(os.environ['DUT_PULSE_DSN'])
+    await repo.init()
+    try:
+        existing = await repo.get_host_by_target('root@127.0.0.1')
+        if existing is None:
+            await repo.add_host(HostIn(hostname='smoke', ssh_target='root@127.0.0.1'))
+        print('seeded')
+    finally:
+        await repo.close()
+asyncio.run(seed())
 "
 
-# 2) start backend
-DUT_PULSE_DB="$DB" .venv/bin/uvicorn backend.app:app \
+# 2) start backend (no scheduler, no SSH)
+DUT_PULSE_SCHED=0 .venv/bin/uvicorn backend.app:app \
     --host 127.0.0.1 --port "$API_PORT" --log-level warning &
 API_PID=$!
 sleep 1

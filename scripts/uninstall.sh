@@ -15,7 +15,7 @@ for arg in "$@"; do
         -h|--help)
             cat <<EOF
 Usage: uninstall.sh [--purge] [--keep-symlink]
-  --purge          也删除 $STATE_DIR(包括 db.sqlite),不可恢复
+  --purge          也删除 $STATE_DIR(本地缓存/dump 目录),不可恢复;PG 数据另由 scripts/pg.sh purge 处理
   --keep-symlink   保留 $INSTALL_DIR symlink
 EOF
             exit 0

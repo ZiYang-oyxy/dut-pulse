@@ -3,25 +3,21 @@
 `AGG_CMD` matches the script in spec §4.3. We deliberately do NOT read settings
 inside this function; pass `config` snapshot so a tick is internally consistent.
 
-Persistence is delegated to a `Repo` (sqlite or pg). For backward compatibility
-the second positional persistence argument can also be a `sqlite3.Connection` —
-in that case we transparently wrap it in a SqliteRepo-shim so the callers /
-tests written before the Repo refactor keep working without changes.
+Persistence is delegated to a `Repo` (PgRepo).
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-import sqlite3
 import time
 import traceback
 from dataclasses import dataclass
 from typing import Any
 
-from backend import db as _db
 from backend.models import HostOut, SampleIn, State
 from backend.parser import ParsedSample, parse_all
+from backend.repo import Repo
 from backend.ssh_runner import SshExecutor
 from backend.state_engine import decide_state
 
@@ -59,99 +55,14 @@ def _stderr_preview(s: str, limit: int = 200) -> str:
     return s[:limit]
 
 
-class _ConnAsRepo:
-    """Adapter: makes a raw sqlite3.Connection look like the Repo subset that
-    collector needs. Same semantics as the original direct db.py calls — every
-    write commits immediately (db.py functions default commit=True).
-
-    Only methods touched by collector are implemented. This is intentionally
-    private to backend.collector — callers wanting a real Repo should use
-    SqliteRepo / PgRepo from backend.repo.
-    """
-
-    __slots__ = ("conn",)
-
-    def __init__(self, conn: sqlite3.Connection) -> None:
-        self.conn = conn
-
-    async def latest_sample(self, host_id: int):  # type: ignore[no-untyped-def]
-        return _db.latest_sample(self.conn, host_id)
-
-    async def latest_login_ts(self, host_id: int) -> int | None:
-        return _db.latest_login_ts(self.conn, host_id)
-
-    async def insert_sample(self, host_id: int, s: SampleIn) -> int:
-        # commit=False; sample_one's caller (sample_many or single) commits
-        # at the end. Single-call sample_one explicitly commits below.
-        return _db.insert_sample(self.conn, host_id, s, commit=False)
-
-    async def upsert_host_latest(self, host_id: int, **fields: Any) -> None:
-        fields.pop("commit", None)
-        _db.upsert_host_latest(self.conn, host_id, commit=False, **fields)
-
-    async def record_state_change(
-        self,
-        host_id: int,
-        ts: int,
-        from_state: str | None,
-        to_state: str,
-        who: str | None = None,
-    ) -> int:
-        return _db.record_state_change(
-            self.conn, host_id, ts, from_state, to_state, who, commit=False
-        )
-
-    async def upsert_session(
-        self,
-        host_id: int,
-        user: str,
-        from_ip: str | None,
-        tty: str | None,
-        login_ts: int,
-        logout_ts: int | None,
-    ) -> None:
-        _db.upsert_session(
-            self.conn, host_id, user, from_ip, tty, login_ts, logout_ts,
-            commit=False,
-        )
-
-    async def upsert_boot(self, host_id: int, boot_ts: int) -> None:
-        _db.upsert_boot(self.conn, host_id, boot_ts, commit=False)
-
-
-def _looks_like_sqlite_conn(obj: Any) -> bool:
-    """Quack-test for sqlite Connection or any wrapper around one."""
-    if isinstance(obj, sqlite3.Connection):
-        return True
-    # Test wrappers (e.g. CommitCountingConn) usually delegate via __getattr__
-    # and expose `.execute` + `.commit` like a Connection. Probe execute() —
-    # presence of both methods is a strong signal we're in legacy land.
-    if hasattr(obj, "execute") and hasattr(obj, "commit") and not hasattr(
-        obj, "insert_sample"
-    ):
-        return True
-    return False
-
-
-def _coerce_repo(repo_or_conn: Any):  # type: ignore[no-untyped-def]
-    """Accept Repo or sqlite3.Connection (or wrapper); return Repo-shaped."""
-    if _looks_like_sqlite_conn(repo_or_conn):
-        return _ConnAsRepo(repo_or_conn)
-    return repo_or_conn
-
-
 async def _sample_one_inner(
     host: HostOut,
     executor: SshExecutor,
-    repo: Any,
+    repo: Repo,
     config: dict[str, Any],
     *,
     now: int | None,
 ) -> SampleResult:
-    """Runs the full sample flow against an already-coerced Repo. Does NOT
-    commit a legacy sqlite Connection — the public wrappers (sample_one /
-    sample_many) decide when to commit.
-    """
     ts = int(now if now is not None else time.time())
     timeout = float(config.get("ssh_timeout_sec", 8))
 
@@ -280,7 +191,6 @@ async def _sample_one_inner(
         for b in parsed.boots:
             await repo.upsert_boot(host.id, b.boot_ts)
 
-
         return SampleResult(
             host_id=host.id,
             state=decision.state,
@@ -333,46 +243,28 @@ async def _sample_one_inner(
 async def sample_one(
     host: HostOut,
     executor: SshExecutor,
-    repo_or_conn: Any,
+    repo: Repo,
     config: dict[str, Any],
     *,
     now: int | None = None,
-    commit: bool = True,
 ) -> SampleResult:
-    """Sample one host. Single-call commit policy:
-    - Real Repo (PgRepo/SqliteRepo): commit is repo-internal; `commit` arg ignored.
-    - Raw sqlite3.Connection (legacy): inner writes use commit=False; this
-      wrapper commits once at the end iff `commit=True` (default), matching
-      the historical contract that single sample_one calls land durably.
-    """
-    repo = _coerce_repo(repo_or_conn)
-    res = await _sample_one_inner(host, executor, repo, config, now=now)
-    if commit and _looks_like_sqlite_conn(repo_or_conn):
-        repo_or_conn.commit()
-    return res
+    """Sample one host. Repo 内部自动 commit。"""
+    return await _sample_one_inner(host, executor, repo, config, now=now)
 
 
 async def sample_many(
     hosts: list[HostOut],
     executor: SshExecutor,
-    repo_or_conn: Any,
+    repo: Repo,
     config: dict[str, Any],
     *,
     now: int | None = None,
 ) -> list[SampleResult]:
-    """Sample many hosts concurrently. For a raw sqlite3.Connection we keep
-    the legacy single-trailing-commit optimization (writes during fan-out are
-    commit=False, then one conn.commit() at the end). For a real Repo each
-    write commits via the repo on its own.
-    """
-    repo = _coerce_repo(repo_or_conn)
+    """Sample many hosts concurrently. Repo 内部自动 commit。"""
     sem = asyncio.Semaphore(int(config.get("ssh_concurrency", 16)))
 
     async def _one(h: HostOut) -> SampleResult:
         async with sem:
             return await _sample_one_inner(h, executor, repo, config, now=now)
 
-    results = list(await asyncio.gather(*[_one(h) for h in hosts]))
-    if _looks_like_sqlite_conn(repo_or_conn):
-        repo_or_conn.commit()
-    return results
+    return list(await asyncio.gather(*[_one(h) for h in hosts]))

@@ -1,19 +1,22 @@
-"""DUT Pulse — operational CLI.
+"""DUT Pulse — operational CLI (PG-only)。
 
 Usage:
-  python -m backend.cli init-db   [--db PATH]
-  python -m backend.cli show-config [--db PATH]
-  python -m backend.cli set-config KEY=VALUE [...] [--db PATH]
+  python -m backend.cli init-db   [--dsn DSN]
+  python -m backend.cli show-config [--dsn DSN]
+  python -m backend.cli set-config KEY=VALUE [...] [--dsn DSN]
   python -m backend.cli add-host SSH_TARGET [--hostname N] [--category C]
-                                 [--group G] [--tag X] [--db PATH]
+                                 [--group G] [--tag X] [--dsn DSN]
   python -m backend.cli edit-host LOCATOR [--category C] [--group G]
                                   [--set-tags a,b,c] [--add-tag X]
-                                  [--remove-tag Y] [--db PATH]
-  python -m backend.cli list-hosts [--db PATH]
-  python -m backend.cli dashboard [--db PATH] [--category C] [--group G] [--tag X]
+                                  [--remove-tag Y] [--dsn DSN]
+  python -m backend.cli list-hosts [--dsn DSN]
+  python -m backend.cli dashboard [--dsn DSN] [--category C] [--group G] [--tag X]
                                   [--state S] [-q TEXT] [--sort KEY]
-                                  [--window W] [--no-color] [--no-heat] [--json]
-  python -m backend.cli prune    [--db PATH] [--now TS]
+                                  [--no-color] [--no-heat] [--json]
+  python -m backend.cli prune    [--dsn DSN] [--now TS]
+  python -m backend.cli sample-now HOST [--dsn DSN]
+
+DSN 默认读 $DUT_PULSE_DSN;未设置时报错退出。
 """
 
 from __future__ import annotations
@@ -26,25 +29,37 @@ import sys
 import time
 from typing import Any
 
-from backend.db import (
-    add_host,
-    get_all_settings,
-    get_host,
-    get_host_by_target,
-    init_db,
-    list_hosts,
-    prune_old_data,
-    update_settings,
-)
-from backend.models import HostIn
+from backend.models import HostIn, HostPatch
+from backend.repo import Repo, make_repo
+from backend.repo.repo import PgRepo
 
-# Sentinel to distinguish "flag not passed" from "flag passed with empty string"
-# (used by edit-host to differentiate `--category foo`, `--category ""`, and absence).
+# Sentinel to distinguish "flag not passed" from "flag passed with empty string".
 _UNSET: Any = object()
 
 
-def _db_path(args: argparse.Namespace) -> str:
-    return args.db or os.environ.get("DUT_PULSE_DB", "/var/lib/dut-pulse/db.sqlite")
+def _dsn(args: argparse.Namespace) -> str:
+    dsn = args.dsn or os.environ.get("DUT_PULSE_DSN", "")
+    if not dsn:
+        print(
+            "[FAIL] DUT_PULSE_DSN not set; pass --dsn or export DUT_PULSE_DSN=postgres://...",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
+    return dsn
+
+
+async def _with_repo(dsn: str, fn):
+    """Open a repo, run async fn(repo), close. Returns fn's return value."""
+    repo = make_repo(dsn)
+    await repo.init()
+    try:
+        return await fn(repo)
+    finally:
+        await repo.close()
+
+
+def _run(dsn: str, fn) -> Any:
+    return asyncio.run(_with_repo(dsn, fn))
 
 
 def _coerce(v: str) -> Any:
@@ -58,19 +73,24 @@ def _coerce(v: str) -> Any:
 
 
 def cmd_init_db(args: argparse.Namespace) -> int:
-    init_db(_db_path(args)).close()
-    print(json.dumps({"db": _db_path(args), "ok": True}))
+    dsn = _dsn(args)
+    # PgRepo.init() applies schema (idempotent).
+    _run(dsn, lambda repo: _noop(repo))
+    print(json.dumps({"dsn": dsn, "ok": True}))
     return 0
 
 
+async def _noop(repo: Repo) -> None:  # noqa: ARG001
+    return None
+
+
 def cmd_show_config(args: argparse.Namespace) -> int:
-    conn = init_db(_db_path(args))
-    print(json.dumps(get_all_settings(conn), indent=2, ensure_ascii=False))
+    out = _run(_dsn(args), lambda repo: repo.get_all_settings())
+    print(json.dumps(out, indent=2, ensure_ascii=False))
     return 0
 
 
 def cmd_set_config(args: argparse.Namespace) -> int:
-    conn = init_db(_db_path(args))
     patch: dict[str, Any] = {}
     for kv in args.kv:
         if "=" not in kv:
@@ -78,33 +98,26 @@ def cmd_set_config(args: argparse.Namespace) -> int:
             return 2
         k, v = kv.split("=", 1)
         patch[k] = _coerce(v)
-    out = update_settings(conn, patch)
+    out = _run(_dsn(args), lambda repo: repo.update_settings(patch))
     print(json.dumps(out, indent=2, ensure_ascii=False))
     return 0
 
 
 def cmd_add_host(args: argparse.Namespace) -> int:
-    conn = init_db(_db_path(args))
-    h = add_host(
-        conn,
-        HostIn(
-            hostname=args.hostname or args.ssh_target,
-            ssh_target=args.ssh_target,
-            jump_target=args.jump,
-            category=args.category,
-            group_name=args.group,
-            tags=args.tag or [],
-        ),
+    host_in = HostIn(
+        hostname=args.hostname or args.ssh_target,
+        ssh_target=args.ssh_target,
+        jump_target=args.jump,
+        category=args.category,
+        group_name=args.group,
+        tags=args.tag or [],
     )
+    h = _run(_dsn(args), lambda repo: repo.add_host(host_in))
     print(json.dumps(h.model_dump(), indent=2, ensure_ascii=False))
     return 0
 
 
 def cmd_edit_host(args: argparse.Namespace) -> int:
-    from backend.db import update_host
-    from backend.models import HostPatch
-
-    # Manual mutex: argparse mutually_exclusive_group + action="append" plays poorly.
     if args.set_tags is not None and (args.add_tag or args.remove_tag):
         print(
             "error: --set-tags is mutually exclusive with --add-tag/--remove-tag",
@@ -123,56 +136,53 @@ def cmd_edit_host(args: argparse.Namespace) -> int:
         )
         return 2
 
-    conn = init_db(_db_path(args))
-    if args.locator.isdigit():
-        host = get_host(conn, int(args.locator))
-    else:
-        host = get_host_by_target(conn, args.locator)
-    if host is None:
-        print(
-            json.dumps({"error": "host not found", "locator": args.locator}),
-            file=sys.stderr,
-        )
+    async def _do(repo: Repo) -> dict[str, Any] | None:
+        if args.locator.isdigit():
+            host = await repo.get_host(int(args.locator))
+        else:
+            host = await repo.get_host_by_target(args.locator)
+        if host is None:
+            return None
+
+        patch_fields: dict[str, Any] = {}
+        if has_category:
+            patch_fields["category"] = args.category or None
+        if has_group:
+            patch_fields["group_name"] = args.group or None
+        if has_set_tags:
+            patch_fields["tags"] = (
+                [] if args.set_tags == "" else [t for t in args.set_tags.split(",") if t]
+            )
+        elif has_tag_mut:
+            new_tags = list(host.tags)
+            for t in args.add_tag:
+                if t not in new_tags:
+                    new_tags.append(t)
+            for t in args.remove_tag:
+                if t in new_tags:
+                    new_tags.remove(t)
+            patch_fields["tags"] = new_tags
+
+        after = await repo.update_host(host.id, HostPatch(**patch_fields))
+        return after.model_dump() if after else None
+
+    out = _run(_dsn(args), _do)
+    if out is None:
+        print(json.dumps({"error": "host not found", "locator": args.locator}), file=sys.stderr)
         return 2
-
-    patch_fields: dict[str, Any] = {}
-    if has_category:
-        patch_fields["category"] = args.category or None
-    if has_group:
-        patch_fields["group_name"] = args.group or None
-    if has_set_tags:
-        patch_fields["tags"] = (
-            [] if args.set_tags == "" else [t for t in args.set_tags.split(",") if t]
-        )
-    elif has_tag_mut:
-        new_tags = list(host.tags)
-        for t in args.add_tag:
-            if t not in new_tags:
-                new_tags.append(t)
-        for t in args.remove_tag:
-            if t in new_tags:
-                new_tags.remove(t)
-        patch_fields["tags"] = new_tags
-
-    after = update_host(conn, host.id, HostPatch(**patch_fields))
-    if after is None:
-        print(json.dumps({"error": "update failed"}), file=sys.stderr)
-        return 1
-    print(json.dumps(after.model_dump(), indent=2, ensure_ascii=False))
+    print(json.dumps(out, indent=2, ensure_ascii=False))
     return 0
 
 
 def cmd_list_hosts(args: argparse.Namespace) -> int:
-    conn = init_db(_db_path(args))
-    hosts = [h.model_dump() for h in list_hosts(conn)]
-    print(json.dumps(hosts, indent=2, ensure_ascii=False))
+    hosts = _run(_dsn(args), lambda repo: repo.list_hosts())
+    print(json.dumps([h.model_dump() for h in hosts], indent=2, ensure_ascii=False))
     return 0
 
 
 # ------------------------------------------------------------------ ls --
 
 # 状态 → (中文名, ANSI 前景色)。与 frontend/src/lib/states.ts STATE_INFO 对齐。
-# 颜色:BUSY 红 / OCCUPIED 橙(亮黄回退) / IDLE_R 蓝 / FREE 绿 / UNREACH 灰。
 _STATE_LABEL: dict[str, str] = {
     "BUSY": "占用",
     "OCCUPIED": "在用",
@@ -182,10 +192,6 @@ _STATE_LABEL: dict[str, str] = {
 }
 
 
-# 24-bit truecolor,与 frontend/src/index.css 的 --state-* 一致:
-#   busy=#FF5577  occupied=#FFB347  idle=#58D6FF  free=#00E0A4
-#   unreach=#51616A  stale=#6F8087
-# 终端不支持 truecolor 时(罕见)会被忽略并回退到默认色;不影响表格结构。
 def _fg(r: int, g: int, b: int) -> str:
     return f"\x1b[38;2;{r};{g};{b}m"
 
@@ -203,7 +209,6 @@ _ANSI_DIM = "\x1b[2m"
 _ANSI_BOLD = "\x1b[1m"
 _ANSI_ITALIC = "\x1b[3m"
 
-# CPU / 内存 / 磁盘阈值(对齐 frontend/src/lib/thresholds.ts)
 _THR = {
     "cpu": (70, 90),
     "mem": (80, 92),
@@ -212,7 +217,6 @@ _THR = {
 
 
 def _level_ansi(pct: float | None, kind: str) -> tuple[str, bool]:
-    """阈值染色 → (ansi_prefix, bold)。warn=橙,danger=红+加粗,ok=无色。"""
     if pct is None:
         return ("", False)
     warn, danger = _THR[kind]
@@ -223,39 +227,7 @@ def _level_ansi(pct: float | None, kind: str) -> tuple[str, bool]:
     return ("", False)
 
 
-def _hsl_to_rgb(h: float, s: float, light: float) -> tuple[int, int, int]:
-    """hsl(h°, s%, l%) → (r, g, b),与 CSS hsl() 同算法。"""
-    h6 = (h % 360) / 60.0
-    chroma = (1 - abs(2 * light - 1)) * s
-    x = chroma * (1 - abs(h6 % 2 - 1))
-    if h6 < 1:
-        r1, g1, b1 = chroma, x, 0.0
-    elif h6 < 2:
-        r1, g1, b1 = x, chroma, 0.0
-    elif h6 < 3:
-        r1, g1, b1 = 0.0, chroma, x
-    elif h6 < 4:
-        r1, g1, b1 = 0.0, x, chroma
-    elif h6 < 5:
-        r1, g1, b1 = x, 0.0, chroma
-    else:
-        r1, g1, b1 = chroma, 0.0, x
-    m = light - chroma / 2
-    return (
-        max(0, min(255, round((r1 + m) * 255))),
-        max(0, min(255, round((g1 + m) * 255))),
-        max(0, min(255, round((b1 + m) * 255))),
-    )
-
-
-# 热力条字符块 —— 用 U+2588 FULL BLOCK 加前景色,1 桶 = 1 字符宽。
-# 背景色方案被弃:很多终端的"亮度"会被主题反转,前景色更稳定。
-_BLOCK = "█"
-_BLOCK_EMPTY = "·"  # NONE / 无登录:暗淡占位
-
-
 def _state_block_rgb(s: str) -> tuple[int, int, int] | None:
-    """状态 → (r,g,b);NONE 返回 None(用低亮占位字符)。"""
     rgb_map = {
         "BUSY": (0xFF, 0x55, 0x77),
         "OCCUPIED": (0xFF, 0xB3, 0x47),
@@ -266,8 +238,11 @@ def _state_block_rgb(s: str) -> tuple[int, int, int] | None:
     return rgb_map.get(s)
 
 
+_BLOCK = "█"
+_BLOCK_EMPTY = "·"
+
+
 def _render_state_heatbar(buckets: list[str]) -> str:
-    """对应前端 Heatbar:左→右 = 老→新,1 桶 = 1 字符。NONE 显示低亮 ·。"""
     out: list[str] = []
     for b in buckets:
         rgb = _state_block_rgb(b)
@@ -278,41 +253,7 @@ def _render_state_heatbar(buckets: list[str]) -> str:
     return "".join(out)
 
 
-def _render_login_freqbar(counts: list[int]) -> str:
-    """对应前端 FreqBar + loginHeatColor:每桶按计数归一化亮度。
-
-    前端用 rgba(255,85,119, 0.15+0.85*(count/max)) 叠在透明底色上;终端没法 alpha,
-    用 RGB 在 (0,0,0) → (255,85,119) 之间线性插值,效果上一致(深→浅按计数变化)。
-    count=0 显示低亮 ·,与 NONE 占位一致。
-    """
-    if not counts:
-        return ""
-    mx = max(counts)
-    out: list[str] = []
-    for c in counts:
-        if c <= 0:
-            out.append(f"{_ANSI_DIM}{_BLOCK_EMPTY}{_ANSI_RESET}")
-            continue
-        # 与前端 loginHeatColor 同曲线
-        alpha = 0.15 + 0.85 * (c / max(1, mx))
-        r = round(255 * alpha)
-        g = round(85 * alpha)
-        b = round(119 * alpha)
-        out.append(f"{_fg(r, g, b)}{_BLOCK}{_ANSI_RESET}")
-    return "".join(out)
-
-
-def _vacancy_ansi(rate: float | None) -> str:
-    """空置率连续色,对齐 frontend states.ts vacancyColor:hsl(rate*130, 70%, 48%)。"""
-    if rate is None:
-        return ""
-    r = max(0.0, min(1.0, rate))
-    rgb = _hsl_to_rgb(r * 130, 0.70, 0.48)
-    return _fg(*rgb)
-
-
 def _fmt_duration(sec: int | None) -> str:
-    """与 frontend/src/lib/format.ts formatDuration 对齐。"""
     if sec is None:
         return "—"
     s = max(0, int(sec))
@@ -336,14 +277,7 @@ def _fmt_pct(p: float | None) -> str:
     return f"{round(p)}%"
 
 
-def _fmt_vacancy(rate: float | None) -> str:
-    if rate is None:
-        return "—"
-    return f"{round(rate * 100)}%"
-
-
 def _fmt_user_cell(c: dict[str, Any]) -> str:
-    """`user@ip ×N` —— 与 HostRow.tsx userCell 对齐。"""
     top_user = c.get("top_user")
     if not top_user:
         return "—"
@@ -359,12 +293,10 @@ def _ip_of(ssh_target: str) -> str:
     return ssh_target.split("@", 1)[1] if "@" in ssh_target else ssh_target
 
 
-# 与 frontend HostRow.TagsCell TAG_DISPLAY_LIMIT 对齐
 _TAG_DISPLAY_LIMIT = 3
 
 
 def _fmt_tags(tags: list[str] | None) -> str:
-    """`#a #b #c +N` —— 与 HostRow TagsCell 折叠规则对齐;空数组显示 '—'。"""
     if not tags:
         return "—"
     head = tags[:_TAG_DISPLAY_LIMIT]
@@ -375,7 +307,6 @@ def _fmt_tags(tags: list[str] | None) -> str:
     return rendered
 
 
-# 与 PRIORITY = ["BUSY","IDLE_R","OCCUPIED","FREE","UNREACH"] 一致
 _STATE_PRIORITY: dict[str, int] = {
     "BUSY": 0,
     "IDLE_R": 1,
@@ -386,7 +317,6 @@ _STATE_PRIORITY: dict[str, int] = {
 
 
 def _sort_key(item: dict[str, Any], key: str) -> tuple[int, Any]:
-    """(missing_flag, value):缺失值恒沉底,与前端 compareNumber 一致。"""
     cur = item["current"]
     if key == "hostname":
         return (0, item["hostname"])
@@ -394,8 +324,6 @@ def _sort_key(item: dict[str, Any], key: str) -> tuple[int, Any]:
         return (0, _STATE_PRIORITY.get(item["state"], 99))
     if key == "min_idle_sec":
         v = cur.get("min_idle_sec")
-    elif key == "vacancy_rate":
-        v = item.get("vacancy_rate")
     else:
         return (0, 0)
     return (1, 0) if v is None else (0, v)
@@ -405,12 +333,10 @@ _SORT_KEYS = (
     "hostname",
     "state",
     "min_idle_sec",
-    "vacancy_rate",
 )
 
 
 def _visible_len(s: str) -> int:
-    """ANSI 转义不占宽度;CJK 字符按 2 列计宽。"""
     import re
     import unicodedata
 
@@ -428,12 +354,173 @@ def _pad(s: str, width: int, *, right: bool = False) -> str:
     return (" " * deficit) + s if right else s + (" " * deficit)
 
 
-def _render_table(items: list[dict[str, Any]], *, color: bool, heat: bool = True) -> str:
-    """渲染人类可读表格。列与首页一致 —— 含右侧「活跃/登录」热力条(color + heat 时)。
+async def _fetch_dashboard_items(
+    repo: PgRepo,
+    *,
+    category: str | None,
+    group: str | None,
+    tag: str | None,
+    state: str | None,
+    q: str | None,
+) -> list[dict[str, Any]]:
+    """从 PG 拉 hosts + host_latest + sessions 最近登录 + 24h heatmap。"""
+    where: list[str] = ["h.enabled = TRUE"]
+    args: list[Any] = []
+    i = 1
+    if state:
+        where.append(f"hl.state = ${i}")
+        args.append(state)
+        i += 1
+    if category:
+        where.append(f"h.category = ${i}")
+        args.append(category)
+        i += 1
+    if group:
+        where.append(f"h.group_name = ${i}")
+        args.append(group)
+        i += 1
+    if tag:
+        where.append(f"h.tags @> ${i}::jsonb")
+        args.append(json.dumps([tag]))
+        i += 1
+    if q:
+        where.append(f"(h.hostname ILIKE ${i} OR h.ssh_target ILIKE ${i + 1})")
+        args.extend([f"%{q}%", f"%{q}%"])
+        i += 2
+    where_sql = " WHERE " + " AND ".join(where)
 
-    最右列在每行渲染两行:第 1 行 = state heatbar(左老→右新),第 2 行 = login freqbar。
-    无色模式或显式 heat=False 时省略热力条(纯字符块在无色下没意义)。
-    """
+    now = int(time.time())
+    buckets, bucket_sec = 24, 3600
+    win_start = now - buckets * bucket_sec
+
+    async with repo.pool.acquire() as c:
+        host_rows = await c.fetch(
+            f"""
+            SELECT h.*, hl.ts AS latest_ts, hl.state AS latest_state,
+                   hl.load_5m AS latest_load_5m, hl.nproc AS latest_nproc,
+                   hl.load_ratio AS latest_load_ratio,
+                   hl.disk_root_pct AS latest_disk_root_pct,
+                   hl.mem_used_pct AS latest_mem_used_pct,
+                   hl.active_users AS latest_active_users,
+                   hl.min_idle_sec AS latest_min_idle_sec,
+                   hl.top_user AS latest_top_user,
+                   hl.top_user_from AS latest_top_user_from
+            FROM hosts h LEFT JOIN host_latest hl ON hl.host_id = h.id
+            {where_sql}
+            ORDER BY h.hostname
+            """,
+            *args,
+        )
+        host_ids = [r["id"] for r in host_rows]
+
+        last_login: dict[int, int] = {}
+        heatmap: dict[int, list[str]] = {}
+        if host_ids:
+            ll_rows = await c.fetch(
+                "SELECT host_id, MAX(login_ts) AS ll FROM sessions "
+                "WHERE host_id = ANY($1::bigint[]) GROUP BY host_id",
+                host_ids,
+            )
+            last_login = {r["host_id"]: r["ll"] for r in ll_rows if r["ll"] is not None}
+
+            PRIORITY = ["BUSY", "IDLE_R", "OCCUPIED", "FREE", "UNREACH"]
+            prio_case = (
+                "CASE state "
+                + " ".join(f"WHEN '{s}' THEN {idx}" for idx, s in enumerate(PRIORITY))
+                + f" ELSE {len(PRIORITY)} END"
+            )
+            hm_sql = f"""
+                WITH agg AS (
+                  SELECT host_id, (($1 - ts)/$2)::int AS bucket_idx, state,
+                         {prio_case} AS prio
+                  FROM samples
+                  WHERE host_id = ANY($3::bigint[]) AND ts >= $4 AND ts < $5
+                  GROUP BY host_id, bucket_idx, state
+                ),
+                ranked AS (
+                  SELECT host_id, bucket_idx, state,
+                         ROW_NUMBER() OVER (PARTITION BY host_id, bucket_idx ORDER BY prio ASC) AS rn
+                  FROM agg
+                )
+                SELECT host_id, bucket_idx, state FROM ranked WHERE rn = 1
+            """
+            hm_rows = await c.fetch(hm_sql, now, bucket_sec, host_ids, win_start, now)
+            best: dict[tuple[int, int], str] = {
+                (r["host_id"], r["bucket_idx"]): r["state"] for r in hm_rows
+            }
+            for hid in host_ids:
+                arr = ["NONE"] * buckets
+                for k in range(buckets):
+                    v = best.get((hid, k))
+                    if v is not None:
+                        arr[k] = v
+                arr.reverse()
+                heatmap[hid] = arr
+
+        stale_days_v = await c.fetchval("SELECT value FROM settings WHERE key='stale_days'")
+
+    from backend.settings_defaults import DEFAULTS
+
+    if stale_days_v is None:
+        stale_days = int(DEFAULTS["stale_days"])
+    else:
+        stale_days = int(
+            json.loads(stale_days_v) if isinstance(stale_days_v, str) else stale_days_v
+        )
+    stale_threshold = stale_days * 86400
+
+    def _cpu_busy_pct(load_5m: Any, nproc: Any) -> Any:
+        if load_5m is None or nproc is None or not nproc:
+            return None
+        return round(min(100.0, (load_5m / nproc) * 100.0), 1)
+
+    items: list[dict[str, Any]] = []
+    for r in host_rows:
+        d = dict(r)
+        tags_raw = d.get("tags")
+        if isinstance(tags_raw, str):
+            try:
+                tags_v = json.loads(tags_raw)
+            except (TypeError, ValueError):
+                tags_v = []
+        else:
+            tags_v = tags_raw or []
+        hid = d["id"]
+        ll = last_login.get(hid)
+        stale = (ll is None) or ((now - ll) > stale_threshold)
+        cur_state = d.get("latest_state") or "UNREACH"
+        items.append(
+            {
+                "id": hid,
+                "hostname": d["hostname"],
+                "ssh_target": d["ssh_target"],
+                "category": d.get("category"),
+                "group": d.get("group_name"),
+                "tags": tags_v,
+                "state": cur_state,
+                "stale": stale,
+                "current": {
+                    "load_ratio": d.get("latest_load_ratio"),
+                    "load_5m": d.get("latest_load_5m"),
+                    "nproc": d.get("latest_nproc"),
+                    "active_users": d.get("latest_active_users"),
+                    "min_idle_sec": d.get("latest_min_idle_sec"),
+                    "top_user": d.get("latest_top_user"),
+                    "top_user_from": d.get("latest_top_user_from"),
+                    "disk_root_pct": d.get("latest_disk_root_pct"),
+                    "mem_used_pct": d.get("latest_mem_used_pct"),
+                    "cpu_busy_pct": _cpu_busy_pct(
+                        d.get("latest_load_5m"), d.get("latest_nproc")
+                    ),
+                    "last_login_ts": ll,
+                },
+                "heatmap": heatmap.get(hid, ["NONE"] * 24),
+            }
+        )
+    return items
+
+
+def _render_table(items: list[dict[str, Any]], *, color: bool, heat: bool = True) -> str:
     show_heat = color and heat and any(it.get("heatmap") for it in items)
     headers = [
         "主机",
@@ -447,18 +534,17 @@ def _render_table(items: list[dict[str, Any]], *, color: bool, heat: bool = True
         "CPU",
         "内存",
         "磁盘",
-        "空置率",
     ]
-    right_align = {3, 8, 9, 10, 11}  # 离开时长、CPU、内存、磁盘、空置率
+    right_align = {3, 8, 9, 10}
     if show_heat:
-        headers.append("活跃 / 登录")
+        headers.append("活跃热力(24h)")
 
     rows: list[list[str]] = []
     for it in items:
         cur = it["current"]
         state = it["state"]
         stale = bool(it.get("stale")) and state != "UNREACH"
-        faded = state == "UNREACH" or stale  # 对应前端的 opacity-40
+        faded = state == "UNREACH" or stale
 
         label = _STATE_LABEL.get(state, state)
         host = it["hostname"]
@@ -468,19 +554,15 @@ def _render_table(items: list[dict[str, Any]], *, color: bool, heat: bool = True
         cpu_pct = cur.get("cpu_busy_pct")
         mem_pct = cur.get("mem_used_pct")
         disk_pct = cur.get("disk_root_pct")
-        vac_rate = it.get("vacancy_rate")
         cpu = _fmt_pct(cpu_pct)
         mem = _fmt_pct(mem_pct)
         disk = _fmt_pct(disk_pct)
-        vac = _fmt_vacancy(vac_rate)
-        # 类型 / 分组 / 标签:始终纯文本(ANSI chip 在终端表格里没意义)
         category_cell = it.get("category") or "—"
         group_cell = it.get("group") or "—"
         tags_cell = _fmt_tags(it.get("tags") or [])
 
         if color:
             state_ansi = _STATE_ANSI.get(state, "")
-            # 状态格:主状态色加粗;沉寂时追加灰色斜体「·沉寂」(对应前端虚线 stale 边)
             if stale:
                 state_cell = (
                     f"{state_ansi}{_ANSI_BOLD}{label}{_ANSI_RESET}"
@@ -488,10 +570,7 @@ def _render_table(items: list[dict[str, Any]], *, color: bool, heat: bool = True
                 )
             else:
                 state_cell = f"{state_ansi}{_ANSI_BOLD}{label}{_ANSI_RESET}"
-
             if faded:
-                # 失联/沉寂行整体 dim,呼应前端 opacity-40。dim 优先于阈值/渐变染色,
-                # 与前端"行级 fade 包住所有数值列"的视觉一致。
                 host_cell = f"{_ANSI_DIM}{host}{_ANSI_RESET}"
                 ip = f"{_ANSI_DIM}{ip}{_ANSI_RESET}"
                 idle = f"{_ANSI_DIM}{idle}{_ANSI_RESET}"
@@ -499,10 +578,8 @@ def _render_table(items: list[dict[str, Any]], *, color: bool, heat: bool = True
                 cpu = f"{_ANSI_DIM}{cpu}{_ANSI_RESET}"
                 mem = f"{_ANSI_DIM}{mem}{_ANSI_RESET}"
                 disk = f"{_ANSI_DIM}{disk}{_ANSI_RESET}"
-                vac = f"{_ANSI_DIM}{vac}{_ANSI_RESET}"
             else:
                 host_cell = host
-                # CPU / MEM / DISK:warn=橙,danger=红+加粗(对齐 thresholds.ts)
                 for label_cell, raw, kind, formatted in (
                     ("cpu", cpu_pct, "cpu", cpu),
                     ("mem", mem_pct, "mem", mem),
@@ -517,10 +594,6 @@ def _render_table(items: list[dict[str, Any]], *, color: bool, heat: bool = True
                             mem = styled
                         else:
                             disk = styled
-                # 空置率:0→红 / 0.5→黄 / 1.0→绿 连续渐变(对齐 vacancyColor)
-                vac_ansi = _vacancy_ansi(vac_rate)
-                if vac_ansi:
-                    vac = f"{vac_ansi}{_ANSI_BOLD}{vac}{_ANSI_RESET}"
         else:
             host_cell = host
             state_cell = label + ("·沉寂" if stale else "")
@@ -537,78 +610,52 @@ def _render_table(items: list[dict[str, Any]], *, color: bool, heat: bool = True
             cpu,
             mem,
             disk,
-            vac,
         ]
         if show_heat:
             heat_state = _render_state_heatbar(it.get("heatmap") or [])
-            heat_login = _render_login_freqbar(it.get("login_heatmap") or [])
-            # faded 时整体 dim,与其他列一致
             if faded and heat_state:
                 heat_state = f"{_ANSI_DIM}{heat_state}{_ANSI_RESET}"
-                heat_login = f"{_ANSI_DIM}{heat_login}{_ANSI_RESET}"
-            cells.append(f"{heat_state}\n{heat_login}" if heat_state else "")
+            cells.append(heat_state)
         rows.append(cells)
 
-    # 把每个单元格预先 split 成 sub-rows(支持热力条单格双行)
-    split_rows: list[list[list[str]]] = [[c.split("\n") for c in r] for r in rows]
-
     widths = [_visible_len(h) for h in headers]
-    for sr in split_rows:
-        for i, lines in enumerate(sr):
-            for line in lines:
-                widths[i] = max(widths[i], _visible_len(line))
-
-    def fmt_visual_row(sr: list[list[str]]) -> list[str]:
-        height = max((len(lines) for lines in sr), default=1)
-        out_lines: list[str] = []
-        for li in range(height):
-            cells = []
-            for i, lines in enumerate(sr):
-                cell = lines[li] if li < len(lines) else ""
-                cells.append(_pad(cell, widths[i], right=(i in right_align)))
-            out_lines.append("  ".join(cells).rstrip())
-        return out_lines
+    for r in rows:
+        for i, c in enumerate(r):
+            widths[i] = max(widths[i], _visible_len(c))
 
     out: list[str] = []
     out.append("  ".join(_pad(h, widths[i]) for i, h in enumerate(headers)))
     out.append("  ".join("-" * widths[i] for i in range(len(headers))))
-    if not split_rows:
+    if not rows:
         out.append("(no hosts)")
     else:
-        for sr in split_rows:
-            out.extend(fmt_visual_row(sr))
+        for r in rows:
+            out.append(
+                "  ".join(_pad(c, widths[i], right=(i in right_align)) for i, c in enumerate(r))
+            )
     return "\n".join(out)
 
 
 def cmd_dashboard(args: argparse.Namespace) -> int:
-    """像首页那样列出主机(去掉「活跃/登录」热力条)。
+    dsn = _dsn(args)
 
-    复用 backend.api.hosts.list_hosts_endpoint —— 它是普通函数,Depends 默认值
-    仅在 FastAPI 路由调用时被解析,这里直接按位置传 conn/cfg 即可。
-    """
-    from backend.api.hosts import list_hosts_endpoint
-    from backend.db import get_all_settings
+    async def _do(repo: Repo) -> list[dict[str, Any]]:
+        if not isinstance(repo, PgRepo):
+            raise RuntimeError("dashboard requires PgRepo backend")
+        return await _fetch_dashboard_items(
+            repo,
+            category=args.category,
+            group=args.group,
+            tag=args.tag,
+            state=args.state,
+            q=args.q,
+        )
 
-    conn = init_db(_db_path(args))
-    cfg = get_all_settings(conn)
-    resp = list_hosts_endpoint(
-        conn=conn,
-        cfg=cfg,
-        category=[args.category] if args.category else [],
-        group=[args.group] if args.group else [],
-        tag=[args.tag] if args.tag else [],
-        state=args.state,
-        q=args.q,
-        window=args.window,
-        limit=1000,
-        offset=0,
-    )
-    items = [h.model_dump() for h in resp.hosts]
+    items = _run(dsn, _do)
 
     if args.sort:
         items.sort(key=lambda it: _sort_key(it, args.sort))
     else:
-        # 默认:正常机在前,失联/沉寂沉底,组内按 state 优先级。
         items.sort(
             key=lambda it: (
                 1 if (it["state"] == "UNREACH" or it.get("stale")) else 0,
@@ -618,11 +665,8 @@ def cmd_dashboard(args: argparse.Namespace) -> int:
         )
 
     if args.json:
-        # 去掉前端专属字段(heatmap / login_heatmap / vacancy buckets 之外的)
-        # 让输出聚焦表格列;保留 vacancy_rate 与 current 全字段以便脚本拼装。
         for it in items:
             it.pop("heatmap", None)
-            it.pop("login_heatmap", None)
         print(json.dumps({"hosts": items}, indent=2, ensure_ascii=False))
         return 0
 
@@ -632,73 +676,65 @@ def cmd_dashboard(args: argparse.Namespace) -> int:
 
 
 def cmd_prune(args: argparse.Namespace) -> int:
-    conn = init_db(_db_path(args))
-    cfg = get_all_settings(conn)
     now = int(args.now) if args.now is not None else int(time.time())
-    res = prune_old_data(
-        conn,
-        retention_days=cfg["retention_days"],
-        raw_excerpt_keep_hours=cfg["raw_excerpt_keep_hours"],
-        now=now,
-    )
-    print(
-        json.dumps(
-            {
-                "deleted_samples": res.deleted_samples,
-                "stripped_raw": res.stripped_raw,
-                "deleted_state_changes": res.deleted_state_changes,
-                "deleted_sessions": res.deleted_sessions,
-            },
-            indent=2,
+
+    async def _do(repo: Repo) -> dict[str, Any]:
+        cfg = await repo.get_all_settings()
+        return await repo.prune_old_data(
+            retention_days=cfg["retention_days"],
+            raw_excerpt_keep_hours=cfg["raw_excerpt_keep_hours"],
+            now=now,
         )
-    )
+
+    res = _run(_dsn(args), _do)
+    out = res if isinstance(res, dict) else {
+        "deleted_samples": getattr(res, "deleted_samples", 0),
+        "stripped_raw": getattr(res, "stripped_raw", 0),
+        "deleted_state_changes": getattr(res, "deleted_state_changes", 0),
+        "deleted_sessions": getattr(res, "deleted_sessions", 0),
+    }
+    print(json.dumps(out, indent=2))
     return 0
-
-
-def _make_executor():
-    from backend.ssh_runner import AsyncSshExecutor
-
-    return AsyncSshExecutor()
 
 
 def cmd_sample_now(args: argparse.Namespace) -> int:
     from backend.collector import sample_one
+    from backend.ssh_runner import AsyncSshExecutor
 
-    conn = init_db(_db_path(args))
-    if args.host.isdigit():
-        host = get_host(conn, int(args.host))
-    else:
-        host = get_host_by_target(conn, args.host)
-    if host is None:
-        print(json.dumps({"error": "host not found", "input": args.host}), file=sys.stderr)
-        return 2
+    async def _do(repo: Repo) -> dict[str, Any]:
+        if args.host.isdigit():
+            host = await repo.get_host(int(args.host))
+        else:
+            host = await repo.get_host_by_target(args.host)
+        if host is None:
+            return {"error": "host not found", "input": args.host}
+        cfg = await repo.get_all_settings()
+        executor = AsyncSshExecutor()
+        try:
+            res = await sample_one(host, executor, repo, cfg)
+        finally:
+            close = getattr(executor, "close", None)
+            if close is not None:
+                await close()
+        return {
+            "host_id": res.host_id,
+            "state": res.state,
+            "stale": res.stale,
+            "sample_id": res.sample_id,
+            "error": res.error,
+            "reasons": res.reasons,
+        }
 
-    executor = _make_executor()
-    cfg = get_all_settings(conn)
-
-    res = asyncio.run(sample_one(host, executor, conn, cfg))
-    print(
-        json.dumps(
-            {
-                "host_id": res.host_id,
-                "state": res.state,
-                "stale": res.stale,
-                "sample_id": res.sample_id,
-                "error": res.error,
-                "reasons": res.reasons,
-            },
-            indent=2,
-            ensure_ascii=False,
-        )
-    )
-    return 0
+    out = _run(_dsn(args), _do)
+    print(json.dumps(out, indent=2, ensure_ascii=False))
+    return 0 if "error" not in out else 2
 
 
 def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument(
-        "--db",
-        help="path to SQLite db (default $DUT_PULSE_DB or /var/lib/dut-pulse/db.sqlite)",
+        "--dsn",
+        help="PostgreSQL DSN (default: $DUT_PULSE_DSN)",
     )
 
     p = argparse.ArgumentParser(prog="dut-pulse-cli", parents=[common])
@@ -738,7 +774,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser(
         "dashboard",
         parents=[common],
-        help="print host dashboard (mirrors web home, minus heatmap column)",
+        help="print host dashboard (mirrors web home, 24h heatmap)",
     )
     sp.add_argument("--category")
     sp.add_argument("--group")
@@ -750,17 +786,8 @@ def build_parser() -> argparse.ArgumentParser:
         choices=_SORT_KEYS,
         help="sort key (default: abnormal-last + state priority + hostname)",
     )
-    sp.add_argument(
-        "--window",
-        default="24h",
-        help="vacancy-rate window (1h/6h/24h/7d/30d, default 24h)",
-    )
     sp.add_argument("--no-color", action="store_true", help="disable ANSI colors")
-    sp.add_argument(
-        "--no-heat",
-        action="store_true",
-        help="hide right-most state/login heatbars (auto-hidden when not a TTY)",
-    )
+    sp.add_argument("--no-heat", action="store_true", help="hide right-most heatbar")
     sp.add_argument("--json", action="store_true", help="emit JSON instead of a table")
     sp.set_defaults(func=cmd_dashboard)
 

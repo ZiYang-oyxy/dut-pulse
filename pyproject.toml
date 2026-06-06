@@ -14,7 +14,7 @@ dependencies = [
   "pydantic>=2.5",
   "asyncssh>=2.14",
   "apscheduler>=3.10",
-  # Used by backend.repo.pg_repo (PG+TimescaleDB backend, optional at runtime).
+  # PostgreSQL + TimescaleDB driver (sole persistence backend).
   "asyncpg>=0.29",
 ]
 
@@ -24,6 +24,7 @@ dev = [
   "pytest-asyncio>=0.23",
   "httpx>=0.27",
   "ruff>=0.4",
+  "testcontainers[postgres]>=4.0",
 ]
 
 [project.scripts]
@@ -46,5 +47,4 @@ select = ["E", "F", "W", "I", "B", "UP"]
 ignore = ["E501"]
 
 [tool.setuptools.package-data]
-backend = ["schema.sql"]
-"backend.repo" = ["pg_schema.sql"]
+"backend.repo" = ["schema.sql"]

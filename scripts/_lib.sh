@@ -32,7 +32,7 @@ curl_health() {
 }
 
 # Render systemd unit with placeholders replaced. Reads DUT_PULSE_DSN from
-# either the environment or REPO/.env.remote.pg (PG_USER/PG_PASSWORD/PG_DB/PG_PORT).
+# either the environment or REPO/.env.remote (PG_USER/PG_PASSWORD/PG_DB/PG_PORT).
 # Outputs rendered text to stdout; caller decides what to do (write/diff).
 render_unit() {
     local repo="${1:?repo path required}"
@@ -41,17 +41,17 @@ render_unit() {
     : "${DUT_USER:?DUT_USER required to render unit}"
 
     local dsn="${DUT_PULSE_DSN:-}"
-    if [[ -z "$dsn" ]] && [[ -f "$repo/.env.remote.pg" ]]; then
+    if [[ -z "$dsn" ]] && [[ -f "$repo/.env.remote" ]]; then
         # 子 shell source,避免污染调用方
         dsn=$(
             # shellcheck disable=SC1090
-            source "$repo/.env.remote.pg"
+            source "$repo/.env.remote"
             : "${PG_DB:?PG_DB required}"; : "${PG_USER:?}"; : "${PG_PASSWORD:?}"
             local port="${PG_PORT:-5432}"
             printf 'postgres://%s:%s@127.0.0.1:%s/%s' "$PG_USER" "$PG_PASSWORD" "$port" "$PG_DB"
         )
     fi
-    [[ -n "$dsn" ]] || { echo "[FAIL] DUT_PULSE_DSN not set and .env.remote.pg not found" >&2; return 1; }
+    [[ -n "$dsn" ]] || { echo "[FAIL] DUT_PULSE_DSN not set and .env.remote not found" >&2; return 1; }
 
     # sed 把 DSN 里的 / 转义掉
     local dsn_escaped

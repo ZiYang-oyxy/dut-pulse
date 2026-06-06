@@ -5,17 +5,17 @@
 # compose.yml 仍保留在 deploy/postgres/ 作为参考/未来其它机器用。
 #
 # 用法:
-#   scripts/remote_pg.sh push          # rsync deploy/postgres + pg_schema.sql + .env 到中控机
-#   scripts/remote_pg.sh up            # docker run -d (健康等待)
-#   scripts/remote_pg.sh down          # docker rm -f (保留数据卷目录)
-#   scripts/remote_pg.sh status        # 容器 + 健康状态
-#   scripts/remote_pg.sh logs          # docker logs -f
-#   scripts/remote_pg.sh psql [SQL...] # 进 psql 或执行单条 SQL
-#   scripts/remote_pg.sh apply-schema  # 把 pg_schema.sql 灌进 PG (幂等)
-#   scripts/remote_pg.sh verify        # hypertable + 策略 + 写入回读
-#   scripts/remote_pg.sh purge         # docker rm -f + rm -rf $PG_DATA_DIR (危险)
+#   scripts/pg.sh push          # rsync deploy/postgres + schema.sql + .env 到中控机
+#   scripts/pg.sh up            # docker run -d (健康等待)
+#   scripts/pg.sh down          # docker rm -f (保留数据卷目录)
+#   scripts/pg.sh status        # 容器 + 健康状态
+#   scripts/pg.sh logs          # docker logs -f
+#   scripts/pg.sh psql [SQL...] # 进 psql 或执行单条 SQL
+#   scripts/pg.sh apply-schema  # 把 schema.sql 灌进 PG (幂等)
+#   scripts/pg.sh verify        # hypertable + 策略 + 写入回读
+#   scripts/pg.sh purge         # docker rm -f + rm -rf $PG_DATA_DIR (危险)
 #
-# 配置: .env.remote (SSH) + .env.remote.pg (PG 凭据,gitignore)
+# 配置: .env.remote (含 SSH + PG 凭据,gitignored)
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -25,13 +25,9 @@ usage() { sed -n '2,/^set -/p' "$0" | sed 's/^# \{0,1\}//' | sed '$d'; exit "${1
 case "${1:-}" in -h|--help|help|"") usage 0;; esac
 
 ENV_FILE="$REPO/.env.remote"
-ENV_PG_FILE="$REPO/.env.remote.pg"
-[[ -f "$ENV_FILE" ]]    || { echo "[FAIL] $ENV_FILE not found" >&2; exit 1; }
-[[ -f "$ENV_PG_FILE" ]] || { echo "[FAIL] $ENV_PG_FILE not found (cp deploy/postgres/env.example $ENV_PG_FILE)" >&2; exit 1; }
+[[ -f "$ENV_FILE" ]] || { echo "[FAIL] $ENV_FILE not found (cp .env.remote.example $ENV_FILE)" >&2; exit 1; }
 # shellcheck disable=SC1090
 source "$ENV_FILE"
-# shellcheck disable=SC1090
-source "$ENV_PG_FILE"
 
 : "${REMOTE_HOST:?}"; : "${REMOTE_USER:?}"; : "${REMOTE_PATH:?}"
 : "${PG_DB:?}"; : "${PG_USER:?}"; : "${PG_PASSWORD:?}"; : "${PG_DATA_DIR:?}"
@@ -48,13 +44,10 @@ remote_run()     { ssh "$SSH_TARGET" "$*"; }
 remote_run_tty() { ssh -t "$SSH_TARGET" "$*"; }
 
 cmd_push() {
-    log "rsync deploy/postgres + pg_schema.sql -> $SSH_TARGET:$REMOTE_PG_DIR/"
-    local tmp; tmp=$(mktemp); trap "rm -f $tmp" EXIT
-    cp "$ENV_PG_FILE" "$tmp"
+    log "rsync deploy/postgres + schema.sql -> $SSH_TARGET:$REMOTE_PG_DIR/"
     ssh "$SSH_TARGET" "mkdir -p $REMOTE_PG_DIR"
     rsync -avz "$REPO/deploy/postgres/docker-compose.yml" "$SSH_TARGET:$REMOTE_PG_DIR/"
-    rsync -avz "$tmp" "$SSH_TARGET:$REMOTE_PG_DIR/.env"
-    rsync -avz "$REPO/backend/repo/pg_schema.sql" "$SSH_TARGET:$REMOTE_PG_DIR/pg_schema.sql"
+    rsync -avz "$REPO/backend/repo/schema.sql" "$SSH_TARGET:$REMOTE_PG_DIR/schema.sql"
     log "push OK"
 }
 
@@ -140,10 +133,10 @@ cmd_psql() {
 }
 
 cmd_apply_schema() {
-    log "apply pg_schema.sql -> $PG_DB"
-    remote_run "docker cp $REMOTE_PG_DIR/pg_schema.sql $PG_CONTAINER:/tmp/pg_schema.sql && \
+    log "apply schema.sql -> $PG_DB"
+    remote_run "docker cp $REMOTE_PG_DIR/schema.sql $PG_CONTAINER:/tmp/schema.sql && \
                 docker exec -e PGPASSWORD='$PG_PASSWORD' $PG_CONTAINER \
-                  psql -U $PG_USER -d $PG_DB -v ON_ERROR_STOP=1 -f /tmp/pg_schema.sql"
+                  psql -U $PG_USER -d $PG_DB -v ON_ERROR_STOP=1 -f /tmp/schema.sql"
     log "apply OK"
 }
 

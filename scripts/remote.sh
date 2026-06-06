@@ -156,12 +156,14 @@ cmd_ssh()     { exec ssh "$SSH_TARGET" "$@"; }
 
 # 远端跑 backend.cli dashboard;参数透传(用 printf %q 安全转义,
 # 防止空格 / 引号被 shell 二次解释)。
+# DSN 从 systemd unit 的 Environment 里捞出来,与生产服务一致。
 cmd_dashboard() {
     local args=""
     for a in "$@"; do args+=" $(printf '%q' "$a")"; done
     # -t 让远端拿到 PTY → cli 内 isatty() 返回 true → 自动彩色输出。
-    ssh -t "$SSH_TARGET" \
-        "cd $REMOTE_PATH && DUT_PULSE_DB=/var/lib/dut-pulse/db.sqlite .venv/bin/python -m backend.cli dashboard${args}"
+    ssh -t "$SSH_TARGET" "cd $REMOTE_PATH && \
+        DUT_PULSE_DSN=\$(systemctl show dut-pulse -p Environment --value | tr ' ' '\n' | grep ^DUT_PULSE_DSN= | cut -d= -f2-) \
+        .venv/bin/python -m backend.cli dashboard${args}"
 }
 
 case "${1:-}" in

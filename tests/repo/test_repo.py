@@ -1,12 +1,29 @@
-"""SqliteRepo / PgRepo 共享断言 —— 同一组断言跑两后端。"""
+"""PgRepo 端到端验证 —— 通过 conftest 的 pg_dsn fixture 拿 DSN。"""
 
 from __future__ import annotations
 
 from backend.models import HostIn, HostPatch, SampleIn
-from backend.repo import Repo
+from backend.repo import make_repo
+from backend.repo.repo import PgRepo
 
 
-async def assert_repo_roundtrip(repo: Repo) -> None:
+async def test_make_repo_returns_pg(pg_dsn: str) -> None:
+    repo = make_repo(pg_dsn)
+    assert isinstance(repo, PgRepo)
+    await repo.init()
+    await repo.close()
+
+
+def test_make_repo_rejects_unsupported_scheme() -> None:
+    import pytest
+
+    with pytest.raises(ValueError, match="unsupported DSN scheme"):
+        make_repo("sqlite:///x.db")
+
+
+async def test_full_roundtrip(pg_repo) -> None:
+    repo: PgRepo = pg_repo
+
     # ---- hosts CRUD ----
     h = await repo.add_host(HostIn(hostname="h1", ssh_target="root@h1", tags=["prod", "lab"]))
     assert h.id > 0 and h.hostname == "h1"
@@ -52,7 +69,6 @@ async def assert_repo_roundtrip(repo: Repo) -> None:
     )
     m = await repo.get_host_latest_map([h.id])
     assert m[h.id]["state"] == "FREE"
-    # upsert 二次写覆盖
     await repo.upsert_host_latest(
         h.id,
         ts=1_700_000_100,

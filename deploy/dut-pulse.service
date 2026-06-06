@@ -10,15 +10,13 @@ User=__DUT_USER__
 Group=__DUT_USER__
 WorkingDirectory=/opt/dut-pulse
 
-# PG DSN —— upgrade.sh 部署时按 .env.remote.pg 渲染替换。
-# StateDirectory=dut-pulse 仍保留:SQLite db.sqlite 文件留在原位作为回滚锚,
-# 同一目录也供潜在的本地缓存/dump 用。
+# PG DSN —— upgrade.sh 部署时按 .env.remote 渲染替换。
 Environment=DUT_PULSE_DSN=__DUT_PULSE_DSN__
 Environment=DUT_PULSE_SCHED=1
 StateDirectory=dut-pulse
 StateDirectoryMode=0750
 
-ExecStart=/opt/dut-pulse/.venv/bin/uvicorn backend.app_pg:app \
+ExecStart=/opt/dut-pulse/.venv/bin/uvicorn backend.app:app \
     --host 0.0.0.0 --port 28000 \
     --proxy-headers --forwarded-allow-ips '*' \
     --log-level info

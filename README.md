@@ -2,14 +2,14 @@
 
 > Real-time occupancy monitor for shared Linux hosts.
 
-DUT Pulse 是一个面向**共享 Linux 主机池**的实时占用监控工具:从一台中控机出发,worker 池并发 SSH 拉取每台目标机器的负载/会话/磁盘(连接复用、失联机指数退避),经 5 状态规则定级,写入 PostgreSQL + TimescaleDB(本地 dev 仍可用 SQLite),通过 Web UI 展示热力条。最初为芯片测试机(DUT,Device Under Test)场景开发,但适用于任何"一组人共用一组 Linux 服务器,需要看谁在用、什么时候空闲"的场合 —— FPGA 实验室、AI 训练机房、性能测试机池、CI runner 集群等。
+DUT Pulse 是一个面向**共享 Linux 主机池**的实时占用监控工具:从一台中控机出发,worker 池并发 SSH 拉取每台目标机器的负载/会话/磁盘(连接复用、失联机指数退避),经 5 状态规则定级,写入 PostgreSQL + TimescaleDB,通过 Web UI 展示热力条。最初为芯片测试机(DUT,Device Under Test)场景开发,但适用于任何"一组人共用一组 Linux 服务器,需要看谁在用、什么时候空闲"的场合 —— FPGA 实验室、AI 训练机房、性能测试机池、CI runner 集群等。
 
 **Highlights**:
 - 被监控机器**零安装**(只需 SSH 可达 + 一条普通用户 shell)
 - 5 状态语义:占用 / 在用 / 空跑 / 空闲 / 失联,见下方对照表
-- **500+ 台规模可用**:asyncssh 连接池复用 + worker 池(默认 64 并发)+ 单 tick 一次提交 + 失联机指数退避
-- 持久层可插拔(`Repo` 协议):生产用 PostgreSQL + TimescaleDB(hypertable + 自动保留/压缩),dev/回滚走 SQLite
-- 读路径优化:`host_latest` 投影表(O(主机数) 主键查)+ 热力分桶物化(`heatmap_buckets`)+ API 分页 + 前端虚拟滚动
+- **500+ 台规模可用**:asyncssh 连接池复用 + worker 池(默认 64 并发)+ 失联机指数退避
+- 持久层:PostgreSQL + TimescaleDB(`samples` hypertable + 自动保留/压缩);通过 `Repo` 协议封装,易于将来扩展其他后端
+- 读路径优化:`host_latest` 投影表(O(主机数) 主键查)+ API 分页 + 前端虚拟滚动
 - FastAPI + Vite + React 18,单文件 systemd 服务,Debian/Ubuntu 一键部署
 
 详细架构见 `docs/architecture.md`。
@@ -20,12 +20,11 @@ DUT Pulse 是一个面向**共享 Linux 主机池**的实时占用监控工具:�
                        │  APScheduler tick → 入队 → worker 池 ────┘
                        │
                        └─ PostgreSQL + TimescaleDB(samples hypertable, 90d 自动保留)
-                          或 SQLite(dev / 回滚锚)
 ```
 
 ## Quick start
 
-前置:中控机一台(Debian 12 / Ubuntu 22.04+,已装 `python3 / npm / git / curl / systemd / docker`),目标机器 SSH 可达且配置好免密(见 `scripts/setup_dut_keys.sh`)。生产部署默认用 PostgreSQL + TimescaleDB(本地容器);dev / 测试可用 SQLite。
+前置:中控机一台(Debian 12 / Ubuntu 22.04+,已装 `python3 / npm / git / curl / systemd / docker`),目标机器 SSH 可达且配置好免密(见 `scripts/setup_dut_keys.sh`)。持久层用本地 TimescaleDB 容器。
 
 ```bash
 # 1) 在中控机克隆
@@ -33,17 +32,17 @@ git clone https://github.com/ZiYang-oyxy/dut-pulse.git
 cd dut-pulse
 
 # 2) 起 TimescaleDB 容器(中控机本地)
-cp deploy/postgres/env.example .env.remote.pg && $EDITOR .env.remote.pg   # 设密码与数据目录
-bash scripts/remote_pg.sh up                # docker run timescale/timescaledb:latest-pg16
-bash scripts/remote_pg.sh apply-schema      # 灌入 backend/repo/pg_schema.sql(幂等)
-bash scripts/remote_pg.sh verify            # hypertable + retention/compression 策略 + 写入回读
+cp .env.remote.example .env.remote && $EDITOR .env.remote   # 设密码 / PG_DATA_DIR / SSH 信息
+bash scripts/pg.sh up                # docker run timescale/timescaledb:latest-pg16
+bash scripts/pg.sh apply-schema      # 灌入 backend/repo/schema.sql(幂等)
+bash scripts/pg.sh verify            # hypertable + retention/compression 策略 + 写入回读
 
 # 3) 首次安装(显式指定服务运行账户;DSN 注入 systemd unit)
 export DUT_USER=$(whoami)
 export DUT_PULSE_DSN='postgres://dutpulse:<password>@127.0.0.1:5432/dutpulse'
 sudo -E bash scripts/install.sh
 
-# 4) 加几台目标机器
+# 4) 加几台目标机器(CLI 默认读 $DUT_PULSE_DSN)
 .venv/bin/python -m backend.cli add-host root@192.0.2.10 \
     --hostname host-01 --category lab --group pool-a
 .venv/bin/python -m backend.cli list-hosts
@@ -78,30 +77,27 @@ BUSY 的 load 触发是双段公式:小核机看绝对下限 `load_busy_min`(默
 
 ```
 backend/
-  app_pg.py                 生产入口(PG-only,systemd unit 跑这个)
-  app.py                    SQLite 工厂(dev / 测试)
-  main.py                   历史 SQLite 兼容入口
-  api/                      SQLite 路径 5 个 endpoint
-  repo/                     Repo 协议 + SqliteRepo + PgRepo + pg_schema.sql
+  app.py                    生产入口(PG-only,systemd unit 跑这个)
+  repo/                     Repo 协议 + PgRepo + schema.sql
   ssh_pool.py               asyncssh 连接池(per-target 复用)
   ssh_runner.py             SshExecutor 协议 / Async / Fake
-  scheduler.py              tick → 入队 + worker 池 + 优先队列 + 退避 + rollup + prune
+  scheduler.py              tick → 入队 + worker 池 + 优先队列 + 退避 + prune
   backoff.py                失联机指数退避纯函数
-  collector.py              单台/批量采集(批量边界一次 commit)
+  collector.py              单台/批量采集
   parser.py                 远端 stdout → 结构化字段
   state_engine.py           5 状态判定纯函数
-  db.py                     SQLite 数据层
+  cli.py                    管理 CLI(主机 / 配置 / dashboard / sample-now / prune)
 frontend/                   Vite + React 18 + TS
   src/pages/                3 页(/ /hosts/:id /settings)
   src/components/           Layout / FilterBar / HostTable(@tanstack/react-virtual) / KpiGrid / ...
 deploy/
-  dut-pulse.service         systemd unit(跑 backend.app_pg:app)
-  postgres/                 docker-compose.yml + env.example
+  dut-pulse.service         systemd unit(跑 backend.app:app)
+  postgres/                 docker-compose.yml(参考用)
 scripts/install.sh          首次部署
 scripts/upgrade.sh          升级
 scripts/uninstall.sh        卸载
-scripts/remote_pg.sh        中控机 TimescaleDB 容器维护
-scripts/migrate_sqlite_to_pg.py  一次性 SQLite → PG 历史回填(幂等)
+scripts/pg.sh               中控机 TimescaleDB 容器维护
+scripts/remote.sh           本机 → 中控机 rsync + upgrade
 scripts/smoke_full.sh       完整冒烟验收
 docs/architecture.md        架构设计文档
 ```
@@ -112,8 +108,15 @@ docs/architecture.md        架构设计文档
 git clone <repo> dut-pulse && cd dut-pulse
 python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 
+# 起一个本地 PG(测试用),然后让 backend 连它
+docker run -d --name dut-pulse-pg-dev -p 5432:5432 \
+    -e POSTGRES_DB=dutpulse -e POSTGRES_USER=dutpulse -e POSTGRES_PASSWORD=dutpulse \
+    timescale/timescaledb:latest-pg16
+
+export DUT_PULSE_DSN='postgres://dutpulse:dutpulse@127.0.0.1:5432/dutpulse'
+
 # 后端 dev(无 scheduler、无 SSH)
-.venv/bin/uvicorn backend.app:app --reload --port 28000
+DUT_PULSE_SCHED=0 .venv/bin/uvicorn backend.app:app --reload --port 28000
 
 # 前端 dev
 cd frontend && npm install && npm run dev
@@ -122,10 +125,11 @@ cd frontend && npm install && npm run dev
 
 测试:
 ```bash
-.venv/bin/pytest -v              # 后端
+.venv/bin/pytest -v              # 后端(testcontainers 自动起 timescaledb)
 ( cd frontend && npm test -- --run )  # 前端
-bash scripts/smoke_api.sh        # API 冒烟
-bash scripts/smoke_frontend.sh   # 前端冒烟
+
+# 已有外部 PG 时可跳过容器:
+DUT_PULSE_TEST_DSN=postgres://... .venv/bin/pytest -v
 ```
 
 ## 中控机部署(详细)
@@ -138,10 +142,10 @@ git clone https://github.com/ZiYang-oyxy/dut-pulse.git ~/dut-pulse
 cd ~/dut-pulse
 
 # 1) 起 TimescaleDB 容器
-cp deploy/postgres/env.example .env.remote.pg && $EDITOR .env.remote.pg
-bash scripts/remote_pg.sh up
-bash scripts/remote_pg.sh apply-schema
-bash scripts/remote_pg.sh verify
+cp .env.remote.example .env.remote && $EDITOR .env.remote
+bash scripts/pg.sh up
+bash scripts/pg.sh apply-schema
+bash scripts/pg.sh verify
 
 # 2) install.sh 用 DUT_USER 决定 systemd User=,DUT_PULSE_DSN 决定持久层
 export DUT_USER=$(whoami)
@@ -151,10 +155,9 @@ sudo -E bash scripts/install.sh
 
 成功后:
 - 浏览器:`http://<center-host>:28000`
-- 服务:`systemctl status dut-pulse`(systemd unit 跑 `backend.app_pg:app`)
+- 服务:`systemctl status dut-pulse`(systemd unit 跑 `backend.app:app`)
 - 日志:`journalctl -u dut-pulse -f`
 - PG 数据:`docker exec -it dut-pulse-pg psql -U dutpulse -d dutpulse`
-- SQLite 锚(回滚用):`/var/lib/dut-pulse/db.sqlite`
 
 添加主机:
 
@@ -187,7 +190,7 @@ bash scripts/upgrade.sh
 
 ```bash
 cp .env.remote.example .env.remote
-$EDITOR .env.remote   # 填 REMOTE_HOST / REMOTE_USER / DUT_USER 等
+$EDITOR .env.remote   # 填 REMOTE_HOST / REMOTE_USER / DUT_USER / PG_* 等
 ```
 
 `.env.remote` 已加入 `.gitignore`,不会进 git。
@@ -203,31 +206,13 @@ scripts/remote.sh sync      # 完整:全做 + smoke,合并前最终验收用
 底层就是 `SCOPE=backend|frontend|full scripts/upgrade.sh`。`sync-be/sync-fe` 默认跳 smoke,
 要强跑加 `RUN_SMOKE=1`;`sync` 要跳 smoke 加 `SKIP_SMOKE=1`。
 
-`upgrade.sh` 也会缓存 `frontend/node_modules/.dut-pulse-lock-stamp`,`package-lock.json` 没变就跳过 `npm ci`。
-
 ## 卸载
 
 ```bash
-sudo bash scripts/uninstall.sh           # 默认保留 SQLite 锚 / PG 容器
-sudo bash scripts/uninstall.sh --purge   # 同时删除 /var/lib/dut-pulse(SQLite 锚)
-bash   scripts/remote_pg.sh purge        # 单独清 PG 容器 + 数据目录(危险,不可逆)
+sudo bash scripts/uninstall.sh           # 默认保留 PG 数据
+sudo bash scripts/uninstall.sh --purge   # 同时删除 /var/lib/dut-pulse(本地缓存)
+bash   scripts/pg.sh purge               # 单独清 PG 容器 + 数据目录(危险,不可逆)
 ```
-
-## 持久层与回滚
-
-生产默认走 PostgreSQL + TimescaleDB,DSN 通过 systemd `Environment=DUT_PULSE_DSN=` 注入;`samples` 是 hypertable,90 天保留 + 7 天起压缩由 Timescale `add_retention_policy` / `add_compression_policy` 自动处理。其他表(`hosts` / `host_latest` / `state_changes` / `sessions` / `boots` / `settings` / `heatmap_buckets`)与 SQLite schema 等价。
-
-dev 与回滚均落到 SQLite —— 不设 `DUT_PULSE_DSN` 时上层自动走 `sqlite:///$DUT_PULSE_DB`(默认 `/var/lib/dut-pulse/db.sqlite`,90 天保留靠每日 prune cron)。
-
-**SQLite → PG 一次性回填**(幂等):
-
-```bash
-.venv/bin/python -m scripts.migrate_sqlite_to_pg \
-    --src sqlite:///./dutpulse.db \
-    --dst "$DUT_PULSE_DSN"
-```
-
-**回滚到 SQLite**:把 systemd unit 中的 `DUT_PULSE_DSN` 注释掉(或改成 `sqlite:///...`),`sudo systemctl daemon-reload && sudo systemctl restart dut-pulse`,服务即回到 SQLite 路径,无需改代码。
 
 ## SSH 免密配置
 
@@ -250,8 +235,6 @@ V1 直接复用 root;V2 计划:在每台目标主机加只读账号 `dutpulse` +
 中控机 ──SSH──▶ 跳板机 ──SSH(隧道复用)──▶ 目标主机
 ```
 
-### 配置
-
 CLI 添加带跳板的目标主机:
 
 ```bash
@@ -260,23 +243,11 @@ CLI 添加带跳板的目标主机:
     --jump jump@<bastion-ip>
 ```
 
-省略 `--jump` 即直连(原行为)。已存在的 host 改跳板配置目前需直接更新 DB(后续会加 PATCH endpoint)。
-
-### 密钥要求
-
-中控机的公钥必须**分别**加入:
-- 跳板机的 `~/.ssh/authorized_keys`
-- 目标主机的 `~/.ssh/authorized_keys`(沿用 `scripts/setup_dut_keys.sh`)
-
-两段共用中控机的 `~/.ssh/id_*` 私钥。跳板机本身要允许端口转发(默认开)。
-
-### 失败语义
-
-跳板段或目标段任一连接失败,host 标记为 `UNREACH`,具体段错误在采样的 stderr 中可见(asyncssh 原生信息),便于运维定位是跳板挂了还是目标主机挂了。
+省略 `--jump` 即直连(原行为)。中控机的公钥需**分别**加入跳板机和目标主机的 `~/.ssh/authorized_keys`。跳板段或目标段任一连接失败,host 标记为 `UNREACH`。
 
 ## 验收
 
-完整冒烟:
+完整冒烟(中控机上):
 ```bash
 bash scripts/smoke_full.sh
 ```
@@ -288,24 +259,17 @@ bash scripts/smoke_full.sh
 |---|---|
 | `/health` 不通 | `systemctl status dut-pulse`、`journalctl -u dut-pulse --since '5 min ago'` |
 | `/health` 返回 `DUT_PULSE_DSN not set` | systemd unit 缺 DSN —— 检查 `Environment=DUT_PULSE_DSN=` 是否被 `install.sh` 渲染 |
-| PG 连不上 / 服务起不来 | `bash scripts/remote_pg.sh status`、`bash scripts/remote_pg.sh logs`、`bash scripts/remote_pg.sh verify` |
+| PG 连不上 / 服务起不来 | `bash scripts/pg.sh status`、`bash scripts/pg.sh logs`、`bash scripts/pg.sh verify` |
 | 列表 host state 全 UNREACH | 确认 `ssh root@<your-host>` 免密 work;查 `journalctl` 看 ssh stderr |
-| summary STALE 异常多 | 检查 `stale_days` 设置;PG: `bash scripts/remote_pg.sh psql 'SELECT * FROM sessions ORDER BY login_ts DESC LIMIT 10'`;SQLite: `sqlite3 /var/lib/dut-pulse/db.sqlite 'SELECT ...'` |
+| summary STALE 异常多 | 检查 `stale_days` 设置;`bash scripts/pg.sh psql 'SELECT * FROM sessions ORDER BY login_ts DESC LIMIT 10'` |
 | 前端白屏 | 检查 `frontend/dist/index.html` 是否存在;`upgrade.sh` 是否成功;浏览器 devtool Network 看 `/api/*` 是否 200 |
 | 改了 unit 不生效 | `sudo systemctl daemon-reload && sudo systemctl restart dut-pulse` |
 
 DB 直接查:
 ```bash
-# PG 后端(生产默认)
-bash scripts/remote_pg.sh psql '\dt'
-bash scripts/remote_pg.sh psql 'SELECT * FROM hosts;'
-bash scripts/remote_pg.sh psql \
-    'SELECT host_id, ts, state, error FROM samples ORDER BY ts DESC LIMIT 10;'
-
-# SQLite 后端(dev / 回滚)
-sqlite3 /var/lib/dut-pulse/db.sqlite '.tables'
-sqlite3 /var/lib/dut-pulse/db.sqlite 'SELECT * FROM hosts;'
-sqlite3 /var/lib/dut-pulse/db.sqlite \
+bash scripts/pg.sh psql '\dt'
+bash scripts/pg.sh psql 'SELECT * FROM hosts;'
+bash scripts/pg.sh psql \
     'SELECT host_id, ts, state, error FROM samples ORDER BY ts DESC LIMIT 10;'
 ```
 
@@ -315,17 +279,7 @@ sqlite3 /var/lib/dut-pulse/db.sqlite \
 
 ```bash
 brew install gitleaks   # macOS
-# 或 https://github.com/gitleaks/gitleaks/releases 下其他平台
-
-# 一次扫描:
 gitleaks detect --source .
-
-# 接入 git pre-commit hook:
-cat > .git/hooks/pre-commit <<'EOF'
-#!/bin/sh
-gitleaks protect --staged --no-banner
-EOF
-chmod +x .git/hooks/pre-commit
 ```
 
 任何 `dut_hosts.txt` / `.env.remote` 这类含真实凭据的文件,本仓库 `.gitignore` 已默认拦截。

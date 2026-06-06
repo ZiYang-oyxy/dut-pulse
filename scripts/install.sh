@@ -77,7 +77,9 @@ DUT Pulse installed & running.
   Backend:    PG (TimescaleDB) — DSN injected via systemd Environment
 
 下一步:
-  - 用 CLI 添加主机:.venv/bin/python -m backend.cli add-host root@1.2.3.4 --hostname X
+  - 用 CLI 添加主机(DSN 从 systemd unit 注入):
+      DSN=\$(systemctl show dut-pulse -p Environment --value | tr ' ' '\\n' | grep ^DUT_PULSE_DSN= | cut -d= -f2-)
+      DUT_PULSE_DSN=\$DSN .venv/bin/python -m backend.cli add-host root@1.2.3.4 --hostname X
   - 验收 smoke:bash scripts/smoke_full.sh
 ================================================================
 EOF

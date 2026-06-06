@@ -1,13 +1,9 @@
 """持久化后端抽象。
 
 `Repo` 协议覆盖 collector / scheduler / api 真正会调用的数据访问操作。
-现实现两种后端:
-* `SqliteRepo` - 包装 backend.db 的现有同步实现 (开发/小规模默认)
-* `PgRepo`     - asyncpg 实现 (生产/PG+TimescaleDB)
+当前唯一实现是 `PgRepo` (asyncpg + TimescaleDB);DSN 形如:
 
-由 `make_repo(dsn)` 按 DSN scheme 选择:
-  sqlite:///path/to/db.sqlite
-  postgres://user:pass@host:port/db   (postgresql:// 同义)
+    postgres://user:pass@host:port/db   (postgresql:// 同义)
 """
 
 from __future__ import annotations
@@ -19,10 +15,7 @@ if TYPE_CHECKING:
 
 
 class Repo(Protocol):
-    """后端无关的数据访问协议。
-
-    所有方法 async 以兼容 PgRepo (asyncpg);SqliteRepo 内部同步实现。
-    """
+    """后端无关的数据访问协议(全 async)。"""
 
     # ---------- lifecycle ----------
     async def init(self) -> None: ...
@@ -81,16 +74,14 @@ class Repo(Protocol):
 
 
 def make_repo(dsn: str) -> Repo:
-    """按 DSN scheme 构造 Repo 后端。"""
-    if dsn.startswith("sqlite:///"):
-        from backend.repo.sqlite_repo import SqliteRepo
-
-        return SqliteRepo(dsn)
+    """按 DSN 构造 Repo 后端。当前仅支持 postgres://。"""
     if dsn.startswith(("postgres://", "postgresql://")):
-        from backend.repo.pg_repo import PgRepo
+        from backend.repo.repo import PgRepo
 
         return PgRepo(dsn)
-    raise ValueError(f"unsupported DSN scheme: {dsn!r}")
+    raise ValueError(
+        f"unsupported DSN scheme: {dsn!r} (only postgres:// / postgresql:// supported)"
+    )
 
 
 __all__ = ["Repo", "make_repo"]

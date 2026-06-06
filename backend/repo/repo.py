@@ -1,7 +1,7 @@
 """PgRepo: asyncpg 实现 Repo 协议。
 
 约定:
-* 表/字段对齐 backend/repo/pg_schema.sql。
+* 表/字段对齐 backend/repo/schema.sql。
 * tags / reasons_json / settings.value 存 JSONB,Python 端 dict/list。
 * ts/login_ts/logout_ts/boot_ts/created_at/updated_at 都是 epoch 秒 (BIGINT)。
 * 写不显式起事务,asyncpg 单 statement 自动提交;upsert 用 ON CONFLICT。
@@ -17,8 +17,8 @@ from typing import Any
 from backend.models import HostIn, HostOut, HostPatch, SampleIn, SampleRow
 
 
-def _load_pg_schema() -> str:
-    return (resources.files("backend.repo") / "pg_schema.sql").read_text(encoding="utf-8")
+def _load_schema() -> str:
+    return (resources.files("backend.repo") / "schema.sql").read_text(encoding="utf-8")
 
 
 def _row_to_host(row: Any) -> HostOut:
@@ -84,7 +84,7 @@ class PgRepo:
         self._pool = await asyncpg.create_pool(self._dsn, min_size=1, max_size=8)
         # 应用 schema (幂等)
         async with self._pool.acquire() as c:
-            await c.execute(_load_pg_schema())
+            await c.execute(_load_schema())
 
     async def close(self) -> None:
         if self._pool is not None:

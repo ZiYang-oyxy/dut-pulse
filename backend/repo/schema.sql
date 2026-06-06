@@ -140,13 +140,3 @@ CREATE TABLE IF NOT EXISTS host_latest (
   top_user_from TEXT
 );
 
--- ---------- heatmap_buckets (Phase 2 物化表) ----------
-CREATE TABLE IF NOT EXISTS heatmap_buckets (
-  host_id      BIGINT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
-  window_kind  TEXT   NOT NULL,
-  bucket_start BIGINT NOT NULL,
-  state        TEXT   NOT NULL,
-  PRIMARY KEY (host_id, window_kind, bucket_start)
-);
-CREATE INDEX IF NOT EXISTS idx_heatmap_buckets_window
-  ON heatmap_buckets(window_kind, bucket_start);
