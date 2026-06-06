@@ -73,3 +73,20 @@ CREATE TABLE IF NOT EXISTS boots (
   UNIQUE(host_id, boot_ts)
 );
 CREATE INDEX IF NOT EXISTS idx_boots_host_ts ON boots(host_id, boot_ts DESC);
+
+-- v6: per-host latest-sample projection (read-path: skip ROW_NUMBER over samples).
+CREATE TABLE IF NOT EXISTS host_latest (
+  host_id       INTEGER PRIMARY KEY REFERENCES hosts(id) ON DELETE CASCADE,
+  ts            INTEGER NOT NULL,
+  state         TEXT NOT NULL,
+  reachable     INTEGER NOT NULL,
+  load_5m       REAL,
+  nproc         INTEGER,
+  load_ratio    REAL,
+  disk_root_pct INTEGER,
+  mem_used_pct  REAL,
+  active_users  INTEGER,
+  min_idle_sec  INTEGER,
+  top_user      TEXT,
+  top_user_from TEXT
+);

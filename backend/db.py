@@ -20,7 +20,7 @@ from typing import Any, Final
 from backend.models import HostIn, HostOut, HostPatch, SampleIn, SampleRow
 from backend.settings_defaults import ALL_KEYS, DEFAULTS
 
-CURRENT_SCHEMA_VERSION: Final[int] = 5
+CURRENT_SCHEMA_VERSION: Final[int] = 6
 
 
 def _load_schema_sql() -> str:
@@ -96,6 +96,29 @@ def _migrate(conn: sqlite3.Connection) -> None:
             )
             conn.execute("PRAGMA user_version = 5")
             version = 5
+    if version < 6:
+        with conn:
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS host_latest (
+                  host_id       INTEGER PRIMARY KEY REFERENCES hosts(id) ON DELETE CASCADE,
+                  ts            INTEGER NOT NULL,
+                  state         TEXT NOT NULL,
+                  reachable     INTEGER NOT NULL,
+                  load_5m       REAL,
+                  nproc         INTEGER,
+                  load_ratio    REAL,
+                  disk_root_pct INTEGER,
+                  mem_used_pct  REAL,
+                  active_users  INTEGER,
+                  min_idle_sec  INTEGER,
+                  top_user      TEXT,
+                  top_user_from TEXT
+                )
+                """
+            )
+            conn.execute("PRAGMA user_version = 6")
+            version = 6
     if version > CURRENT_SCHEMA_VERSION:
         raise RuntimeError(
             f"DB schema version {version} > expected {CURRENT_SCHEMA_VERSION}; "
@@ -269,6 +292,77 @@ def _row_to_sample(row: sqlite3.Row) -> SampleRow:
     raw = data.pop("reasons_json", None)
     data["reasons"] = json.loads(raw) if raw else []
     return SampleRow(**data)
+
+
+def upsert_host_latest(
+    conn: sqlite3.Connection,
+    host_id: int,
+    *,
+    ts: int,
+    state: str,
+    reachable: bool,
+    load_5m: float | None,
+    nproc: int | None,
+    load_ratio: float | None,
+    disk_root_pct: int | None,
+    mem_used_pct: float | None,
+    active_users: int | None,
+    min_idle_sec: int | None,
+    top_user: str | None,
+    top_user_from: str | None,
+    commit: bool = True,
+) -> None:
+    conn.execute(
+        """
+        INSERT INTO host_latest(
+          host_id, ts, state, reachable, load_5m, nproc, load_ratio,
+          disk_root_pct, mem_used_pct, active_users, min_idle_sec,
+          top_user, top_user_from
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(host_id) DO UPDATE SET
+          ts=excluded.ts,
+          state=excluded.state,
+          reachable=excluded.reachable,
+          load_5m=excluded.load_5m,
+          nproc=excluded.nproc,
+          load_ratio=excluded.load_ratio,
+          disk_root_pct=excluded.disk_root_pct,
+          mem_used_pct=excluded.mem_used_pct,
+          active_users=excluded.active_users,
+          min_idle_sec=excluded.min_idle_sec,
+          top_user=excluded.top_user,
+          top_user_from=excluded.top_user_from
+        """,
+        (
+            host_id,
+            ts,
+            state,
+            int(reachable),
+            load_5m,
+            nproc,
+            load_ratio,
+            disk_root_pct,
+            mem_used_pct,
+            active_users,
+            min_idle_sec,
+            top_user,
+            top_user_from,
+        ),
+    )
+    if commit:
+        conn.commit()
+
+
+def get_host_latest_map(
+    conn: sqlite3.Connection, host_ids: list[int]
+) -> dict[int, sqlite3.Row]:
+    if not host_ids:
+        return {}
+    placeholders = ",".join("?" for _ in host_ids)
+    rows = conn.execute(
+        f"SELECT * FROM host_latest WHERE host_id IN ({placeholders})", list(host_ids)
+    ).fetchall()
+    return {r["host_id"]: r for r in rows}
 
 
 def latest_sample(conn: sqlite3.Connection, host_id: int) -> SampleRow | None:

@@ -20,6 +20,7 @@ from backend.db import (
     latest_sample,
     record_state_change,
     upsert_boot,
+    upsert_host_latest,
     upsert_session,
 )
 from backend.models import HostOut, SampleIn, State
@@ -160,6 +161,23 @@ async def sample_one(
 
         prev = latest_sample(conn, host.id)
         sample_id = insert_sample(conn, host.id, sample, commit=False)
+        upsert_host_latest(
+            conn,
+            host.id,
+            ts=ts,
+            state=decision.state,
+            reachable=reachable,
+            load_5m=parsed.load_5m,
+            nproc=parsed.nproc,
+            load_ratio=parsed.load_ratio,
+            disk_root_pct=parsed.disk_root_pct,
+            mem_used_pct=parsed.mem_used_pct,
+            active_users=parsed.active_users,
+            min_idle_sec=parsed.min_idle_sec,
+            top_user=parsed.top_user,
+            top_user_from=parsed.top_user_from,
+            commit=False,
+        )
 
         if prev is None or prev.state != decision.state:
             record_state_change(
@@ -209,6 +227,22 @@ async def sample_one(
             reasons=[f"fatal: {e}"],
         )
         sid = insert_sample(conn, host.id, sample)
+        upsert_host_latest(
+            conn,
+            host.id,
+            ts=ts,
+            state="UNREACH",
+            reachable=False,
+            load_5m=None,
+            nproc=None,
+            load_ratio=None,
+            disk_root_pct=None,
+            mem_used_pct=None,
+            active_users=None,
+            min_idle_sec=None,
+            top_user=None,
+            top_user_from=None,
+        )
         return SampleResult(
             host_id=host.id,
             state="UNREACH",
