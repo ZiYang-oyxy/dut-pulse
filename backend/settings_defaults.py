@@ -17,7 +17,7 @@ DEFAULTS: Final[dict[str, Any]] = {
     "active_idle_min": 30,  # int minutes, 会话空闲上限
     "stale_days": 7,  # int days, 长期闲置阈值
     # sampling
-    "sample_interval_sec": 60,  # int seconds
+    "sample_interval_sec": 300,  # int seconds
     "ssh_timeout_sec": 8,  # int seconds, 单机 SSH 上限
     "ssh_concurrency": 64,  # int, 并发 collector 数(Phase1: 16→64)
     # retention
