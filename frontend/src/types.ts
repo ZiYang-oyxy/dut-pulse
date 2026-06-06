@@ -97,12 +97,29 @@ export interface SessionItem {
   alive: boolean;
 }
 
+export interface TimelineBucketDetail {
+  user: string;
+  login_ts: number;
+  from_ip: string | null;
+}
+
+export interface TimelineBuckets {
+  count: number;
+  bucket_sec: number;
+  start_ts: number;
+  login: number[];
+  reboot: number[];
+  login_detail: TimelineBucketDetail[][];
+  login_overflow: number[];
+}
+
 export interface HostDetail {
   host: HostInfo;
   kpi: HostKpi;
   reasons?: string[];
   timeline: TimelineSegment[];
   sessions: SessionItem[];
+  buckets?: TimelineBuckets;
 }
 
 export interface Settings {

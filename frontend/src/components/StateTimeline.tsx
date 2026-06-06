@@ -1,11 +1,17 @@
-import { useRef, useState } from "react";
-import type { State, TimelineSegment, SessionItem, Window } from "../types";
-import { stateLabel } from "../lib/states";
-import { formatDuration, formatTs } from "../lib/format";
+import { useMemo, type MouseEvent } from "react";
+import type {
+  State,
+  TimelineSegment,
+  TimelineBuckets,
+  Window,
+} from "../types";
+import { stateLabel, loginHeatColor, rebootHeatColor } from "../lib/states";
+import { formatDuration } from "../lib/format";
+import { CellTooltip, useCellTooltip } from "./ui/CellTooltip";
 
 interface Props {
   segments: TimelineSegment[];
-  sessions?: SessionItem[];
+  buckets?: TimelineBuckets;
   window?: Window;
   onWindowChange?: (w: Window) => void;
 }
@@ -20,61 +26,195 @@ const STATE_COLOR: Record<State, string> = {
   UNREACH: "var(--state-unreach)",
 };
 
-// 临时隐藏 LOAD 折线:此处映射只是把 state 折成 0..1 的"负载强度"画线,并非真实
-// load_5m,与状态带语义重叠且名实不符(P1-4)。后续若要恢复请改为消费 sample.load_5m
-// 序列,或直接删除本段。当前仅保留状态带 + 会话 marker。
-// const STATE_LOAD: Record<State, number> = {
-//   BUSY: 0.9, OCCUPIED: 0.65, IDLE_R: 0.4, FREE: 0.1, UNREACH: 0,
-// };
+// 中文星期/月份格式化:不依赖 Intl,避免 jsdom 跨 locale 漂移。
+const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 
-const W = 800;
-const H = 120;
-const STATE_BAND_H = 18;
-const STATE_BAND_Y = H - STATE_BAND_H - 14;
-const LOAD_TOP = 12;
-const LOAD_H = STATE_BAND_Y - LOAD_TOP - 4;
+function pad2(n: number): string {
+  return n.toString().padStart(2, "0");
+}
 
-export function StateTimeline({ segments, sessions = [], window: win, onWindowChange }: Props) {
-  const [hoverX, setHoverX] = useState<number | null>(null);
-  const svgRef = useRef<SVGSVGElement>(null);
+/** 桶左边界 ts(epoch sec)→ 中文标签,按窗口规则。 */
+function bucketLabel(ts: number, win: Window): string {
+  const d = new Date(ts * 1000);
+  if (win === "24h") return `${pad2(d.getHours())}:00`;
+  if (win === "7d") return WEEKDAYS[d.getDay()];
+  // 30d
+  return `${d.getMonth() + 1}/${d.getDate()}`;
+}
 
-  const total = segments.reduce((s, x) => s + x.duration_sec, 0);
-  const start = segments.length > 0 ? segments[0].ts : 0;
-  const end = segments.length > 0 ? start + total : 0;
+/** "周一 14:00 – 15:00" / "5月29日" 这类 hover 头。 */
+function bucketRangeLabel(startTs: number, bucketSec: number, win: Window): string {
+  const d = new Date(startTs * 1000);
+  if (win === "24h" || win === "7d") {
+    const wd = WEEKDAYS[d.getDay()];
+    const h0 = pad2(d.getHours());
+    const end = new Date((startTs + bucketSec) * 1000);
+    const h1 = pad2(end.getHours());
+    return `${wd} ${h0}:00 – ${h1}:00`;
+  }
+  return `${d.getMonth() + 1}月${d.getDate()}日`;
+}
 
-  // LOAD 折线临时关闭(P1-4),保留 LOAD_TOP/LOAD_H 作为状态带上方留白与 hover 游标高度。
-  const loadPoints = "";
-  const loadArea = "";
+/** 桶时间(精确到分钟,用于重启 tooltip 标题) */
+function bucketMinuteLabel(ts: number): string {
+  const d = new Date(ts * 1000);
+  const wd = WEEKDAYS[d.getDay()];
+  return `${wd} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
 
-  function findSegmentAt(x: number): { seg: TimelineSegment; ts: number } | null {
-    if (segments.length === 0 || total <= 0) return null;
-    const tFrac = Math.max(0, Math.min(1, x / W));
-    const targetSec = tFrac * total;
-    let acc = 0;
-    for (const seg of segments) {
-      if (targetSec <= acc + seg.duration_sec) {
-        return { seg, ts: start + targetSec };
-      }
-      acc += seg.duration_sec;
+/** 用于登录明细行的"hh:mm" */
+function loginTimeLabel(ts: number): string {
+  const d = new Date(ts * 1000);
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+interface HeatRowProps {
+  buckets: TimelineBuckets;
+  variant: "login" | "reboot";
+  onCellEnter: (rect: DOMRect, idx: number) => void;
+  onCellLeave: () => void;
+  testIdPrefix: string;
+  ariaLabel: string;
+}
+
+function HeatRow({
+  buckets,
+  variant,
+  onCellEnter,
+  onCellLeave,
+  testIdPrefix,
+  ariaLabel,
+}: HeatRowProps) {
+  const counts = variant === "login" ? buckets.login : buckets.reboot;
+  const max = Math.max(1, ...counts);
+  const colorFn = variant === "login" ? loginHeatColor : rebootHeatColor;
+
+  function handleOver(e: MouseEvent<HTMLDivElement>) {
+    const cell = (e.target as HTMLElement).closest<HTMLElement>("[data-idx]");
+    if (!cell) return;
+    onCellEnter(cell.getBoundingClientRect(), Number(cell.dataset.idx));
+  }
+
+  return (
+    <div
+      role="img"
+      aria-label={ariaLabel}
+      data-testid={testIdPrefix}
+      className="relative flex items-stretch h-[14px] rounded-[2px] overflow-hidden bg-border/30 w-full gap-0"
+      onMouseOver={handleOver}
+      onMouseLeave={onCellLeave}
+    >
+      {counts.map((c, i) => (
+        <div
+          key={i}
+          data-idx={i}
+          data-testid={`${testIdPrefix}-cell-${i}`}
+          className="flex-1"
+          style={{ backgroundColor: colorFn(c, max) }}
+        />
+      ))}
+    </div>
+  );
+}
+
+interface AxisProps {
+  buckets: TimelineBuckets;
+  win: Window;
+}
+
+function AxisRow({ buckets, win }: AxisProps) {
+  // 24h 每 6h 一个;7d 每天一个;30d 每 5 天一个。
+  const labels = useMemo(() => {
+    const out: { left: number; text: string }[] = [];
+    const { count, bucket_sec, start_ts } = buckets;
+    let step: number;
+    if (win === "24h") step = 6;
+    else if (win === "7d") step = 24;
+    else step = 5;
+    for (let i = 0; i < count; i += step) {
+      const ts = start_ts + i * bucket_sec;
+      out.push({ left: (i / count) * 100, text: bucketLabel(ts, win) });
     }
-    const last = segments[segments.length - 1];
-    return { seg: last, ts: end };
+    out.push({ left: 100, text: "今天" });
+    return out;
+  }, [buckets, win]);
+
+  return (
+    <div
+      data-testid="timeline-axis"
+      className="relative ml-[66px] mt-1.5 h-[14px] text-[9px] text-fg-subtle font-mono tracking-[0.12em]"
+    >
+      {labels.map((l, i) => (
+        <span
+          key={i}
+          className="absolute whitespace-nowrap"
+          style={{
+            left: `${l.left}%`,
+            transform:
+              l.left === 0
+                ? "translateX(0)"
+                : l.left === 100
+                  ? "translateX(-100%)"
+                  : "translateX(-50%)",
+          }}
+        >
+          {l.text}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+interface StateBandProps {
+  segments: TimelineSegment[];
+}
+
+function StateBand({ segments }: StateBandProps) {
+  const total = segments.reduce((s, x) => s + x.duration_sec, 0);
+  if (total <= 0) {
+    return (
+      <div className="relative h-[18px] rounded-[2px] bg-border/30 w-full" />
+    );
   }
+  let acc = 0;
+  return (
+    <div
+      data-testid="timeline-state-band"
+      className="relative h-[18px] rounded-[2px] overflow-hidden bg-border/30 w-full"
+    >
+      {segments.map((seg, i) => {
+        const x = (acc / total) * 100;
+        const w = (seg.duration_sec / total) * 100;
+        acc += seg.duration_sec;
+        return (
+          <div
+            key={i}
+            data-testid={`timeline-seg-${i}`}
+            data-state={seg.state}
+            className="absolute top-0 bottom-0"
+            style={{
+              left: `${x}%`,
+              width: `${w}%`,
+              backgroundColor: STATE_COLOR[seg.state],
+              opacity: seg.state === "FREE" ? 0.55 : 0.85,
+            }}
+            title={`${seg.state} · ${formatDuration(seg.duration_sec)}`}
+          />
+        );
+      })}
+    </div>
+  );
+}
 
-  function onMove(e: React.MouseEvent<SVGSVGElement>) {
-    if (!svgRef.current) return;
-    const rect = svgRef.current.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * W;
-    setHoverX(Math.max(0, Math.min(W, x)));
-  }
+export function StateTimeline({
+  segments,
+  buckets,
+  window: win,
+  onWindowChange,
+}: Props) {
+  const { tip, show, hide } = useCellTooltip();
 
-  function onLeave() {
-    setHoverX(null);
-  }
-
-  const hoverInfo = hoverX != null ? findSegmentAt(hoverX) : null;
-
-  if (segments.length === 0) {
+  if (segments.length === 0 && (!buckets || buckets.count === 0)) {
     return (
       <div
         data-testid="timeline-empty"
@@ -85,12 +225,15 @@ export function StateTimeline({ segments, sessions = [], window: win, onWindowCh
     );
   }
 
+  const winFinal: Window = win ?? "7d";
+  const hasBuckets = !!buckets && buckets.count > 0;
+
   return (
     <div
       data-testid="state-timeline"
-      className="relative bg-surface border border-border rounded-lg p-3 shadow-panel"
+      className="relative bg-surface border border-border rounded-lg p-3 pt-9 shadow-panel"
     >
-      {/* 左上角窗口控件 */}
+      {/* 左上窗口控件 */}
       {win && onWindowChange && (
         <div className="absolute left-3 top-3 z-10 inline-flex items-center bg-bg/80 border border-border rounded-md overflow-hidden">
           {WINDOWS.map((w) => {
@@ -116,137 +259,189 @@ export function StateTimeline({ segments, sessions = [], window: win, onWindowCh
         </div>
       )}
 
-      <svg
-        ref={svgRef}
-        width="100%"
-        height={H}
-        viewBox={`0 0 ${W} ${H}`}
-        preserveAspectRatio="none"
-        onMouseMove={onMove}
-        onMouseLeave={onLeave}
-        className="block"
-        role="img"
-        aria-label="state timeline"
-      >
-        {/* 0 轴 */}
-        <line
-          x1="0"
-          y1={LOAD_TOP + LOAD_H}
-          x2={W}
-          y2={LOAD_TOP + LOAD_H}
-          stroke="var(--border-strong)"
-          strokeDasharray="2,3"
-          strokeWidth="0.5"
-        />
-
-        {/* LOAD 区域填充 */}
-        {loadArea && (
-          <path d={loadArea} fill="var(--accent)" opacity="0.10" />
-        )}
-        {/* LOAD 折线 */}
-        {loadPoints && (
-          <polyline
-            fill="none"
-            stroke="var(--accent)"
-            strokeWidth="1.5"
-            strokeLinejoin="round"
-            strokeLinecap="round"
-            points={loadPoints}
-          />
-        )}
-
-        {/* 状态带 */}
-        {(() => {
-          let acc = 0;
-          return segments.map((seg, i) => {
-            const x = (acc / total) * W;
-            const w = (seg.duration_sec / total) * W;
-            acc += seg.duration_sec;
-            return (
-              <rect
-                key={i}
-                data-testid={`timeline-seg-${i}`}
-                data-state={seg.state}
-                x={x}
-                y={STATE_BAND_Y}
-                width={w}
-                height={STATE_BAND_H}
-                fill={STATE_COLOR[seg.state]}
-                opacity={seg.state === "FREE" ? 0.55 : 0.85}
-              >
-                <title>{`${seg.state} · ${formatDuration(seg.duration_sec)}`}</title>
-              </rect>
-            );
-          });
-        })()}
-
-        {/* 会话 markers */}
-        {total > 0 && sessions.map((s, i) => {
-          const offset = s.login_ts - start;
-          if (offset < 0 || offset > total) return null;
-          const x = (offset / total) * W;
-          return (
-            <line
-              key={i}
-              x1={x}
-              y1={LOAD_TOP}
-              x2={x}
-              y2={STATE_BAND_Y + STATE_BAND_H}
-              stroke="var(--accent)"
-              strokeWidth="1"
-              opacity="0.6"
+      {hasBuckets && buckets && (
+        <div className="relative flex flex-col gap-1.5">
+          {/* 登录行 */}
+          <div className="grid grid-cols-[56px_1fr] items-center gap-2.5">
+            <div className="text-right text-[9px] text-fg-muted font-mono tracking-[0.16em] uppercase">
+              登录
+            </div>
+            <HeatRow
+              buckets={buckets}
+              variant="login"
+              testIdPrefix="timeline-login-row"
+              ariaLabel="login frequency"
+              onCellEnter={(rect, i) => {
+                const c = buckets.login[i] ?? 0;
+                const startTs = buckets.start_ts + i * buckets.bucket_sec;
+                const detail = buckets.login_detail?.[i] ?? [];
+                const overflow = buckets.login_overflow?.[i] ?? 0;
+                show(
+                  rect,
+                  <span className="flex flex-col gap-0.5 text-[11px]">
+                    <span className="text-fg-muted">
+                      {bucketRangeLabel(startTs, buckets.bucket_sec, winFinal)}
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                      <span
+                        className="inline-block h-1.5 w-1.5 rounded-full"
+                        style={{ background: "var(--state-busy)" }}
+                      />
+                      <span className="text-fg">{c} 次登录</span>
+                    </span>
+                    {detail.length > 0 && (
+                      <span className="flex flex-col text-[10px] text-fg-muted pt-0.5">
+                        {detail.map((d, k) => (
+                          <span key={k}>
+                            {d.user} · {loginTimeLabel(d.login_ts)}
+                          </span>
+                        ))}
+                        {overflow > 0 && (
+                          <span className="text-accent">+{overflow} more</span>
+                        )}
+                      </span>
+                    )}
+                  </span>,
+                );
+              }}
+              onCellLeave={hide}
             />
-          );
-        })}
-
-        {/* hover 游标 */}
-        {hoverX != null && (
-          <line
-            data-testid="timeline-cursor"
-            x1={hoverX}
-            y1={0}
-            x2={hoverX}
-            y2={H - 8}
-            stroke="var(--accent)"
-            strokeWidth="1"
-            opacity="0.85"
-          />
-        )}
-      </svg>
-
-      {/* tooltip */}
-      {hoverInfo && hoverX != null && (() => {
-        const pct = (hoverX / W) * 100;
-        const flipLeft = pct > 70;
-        return (
-        <div
-          data-testid="timeline-tooltip"
-          className="pointer-events-none absolute top-2 z-10 px-2 py-1 rounded-sm
-                     bg-bg border border-border-strong shadow-panel
-                     font-mono text-[10px] uppercase tracking-[0.14em] text-fg whitespace-nowrap"
-          style={
-            flipLeft
-              ? { right: `calc(${100 - pct}% + 8px)` }
-              : { left: `calc(${pct}% + 8px)` }
-          }
-        >
-          <div className="text-fg-subtle">
-            {formatTs(hoverInfo.ts)}
           </div>
-          <div className="flex items-center gap-1.5">
-            <span
-              className="inline-block w-1.5 h-1.5 rounded-full"
-              style={{ background: STATE_COLOR[hoverInfo.seg.state] }}
-              aria-hidden="true"
+
+          {/* 重启行 */}
+          <div className="grid grid-cols-[56px_1fr] items-center gap-2.5">
+            <div className="text-right text-[9px] text-fg-muted font-mono tracking-[0.16em] uppercase">
+              重启
+            </div>
+            <HeatRow
+              buckets={buckets}
+              variant="reboot"
+              testIdPrefix="timeline-reboot-row"
+              ariaLabel="reboot frequency"
+              onCellEnter={(rect, i) => {
+                const c = buckets.reboot[i] ?? 0;
+                const startTs = buckets.start_ts + i * buckets.bucket_sec;
+                show(
+                  rect,
+                  <span className="flex flex-col gap-0.5 text-[11px]">
+                    <span className="text-fg-muted">
+                      {bucketMinuteLabel(startTs)}
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                      <span
+                        className="inline-block h-1.5 w-1.5 rounded-full"
+                        style={{ background: "#3B82F6" }}
+                      />
+                      <span className="text-fg">{c} 次重启</span>
+                    </span>
+                  </span>,
+                );
+              }}
+              onCellLeave={hide}
             />
-            <span>{stateLabel(hoverInfo.seg.state)}</span>
-            <span className="text-fg-muted normal-case tracking-normal">
-              · {formatDuration(hoverInfo.seg.duration_sec)}
+          </div>
+
+          {/* 状态行 */}
+          <div className="grid grid-cols-[56px_1fr] items-center gap-2.5">
+            <div className="text-right text-[9px] text-fg-muted font-mono tracking-[0.16em] uppercase">
+              状态
+            </div>
+            <StateBand segments={segments} />
+          </div>
+
+          {/* NOW 红虚线:贴右边贯穿三轨 */}
+          <div
+            data-testid="timeline-now"
+            aria-hidden
+            className="pointer-events-none absolute right-0 top-0 bottom-0"
+            style={{ borderRight: "1px dashed var(--state-busy)" }}
+          >
+            <span className="absolute -top-3 -right-1 text-[8px] tracking-[0.18em] font-mono"
+              style={{ color: "var(--state-busy)" }}>
+              NOW
             </span>
           </div>
         </div>
-        );
-      })()}
+      )}
+
+      {/* buckets 缺失时的优雅降级:仅状态行 */}
+      {!hasBuckets && segments.length > 0 && (
+        <StateBand segments={segments} />
+      )}
+
+      {hasBuckets && buckets && <AxisRow buckets={buckets} win={winFinal} />}
+
+      {hasBuckets && buckets && (
+        <div className="mt-2.5 pt-2 border-t border-dashed border-border flex flex-wrap gap-x-3.5 gap-y-1 text-[9px] uppercase tracking-[0.1em] text-fg-muted">
+          <LegendRamp variant="login" label="登录(色深=频次)" />
+          <LegendRamp variant="reboot" label="重启" />
+          <LegendSwatch color="var(--state-busy)" label={stateLabel("BUSY")} />
+          <LegendSwatch
+            color="var(--state-occupied)"
+            label={stateLabel("OCCUPIED")}
+          />
+          <LegendSwatch color="var(--state-idle)" label={stateLabel("IDLE_R")} />
+          <LegendSwatch
+            color="var(--state-free)"
+            label={stateLabel("FREE")}
+            opacity={0.55}
+          />
+          <LegendSwatch
+            color="var(--state-unreach)"
+            label={stateLabel("UNREACH")}
+          />
+        </div>
+      )}
+
+      <CellTooltip tip={tip} />
     </div>
+  );
+}
+
+function LegendSwatch({
+  color,
+  label,
+  opacity = 1,
+}: {
+  color: string;
+  label: string;
+  opacity?: number;
+}) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      <span
+        className="inline-block h-2.5 w-2.5 rounded-[2px]"
+        style={{ backgroundColor: color, opacity }}
+      />
+      <span>{label}</span>
+    </span>
+  );
+}
+
+function LegendRamp({
+  variant,
+  label,
+}: {
+  variant: "login" | "reboot";
+  label: string;
+}) {
+  const fn = variant === "login" ? loginHeatColor : rebootHeatColor;
+  const stops = variant === "login" ? [0, 1, 2, 3, 4] : [0, 1, 2, 3];
+  const max = stops[stops.length - 1];
+  return (
+    <span className="inline-flex items-center gap-1">
+      <span className="inline-flex">
+        {stops.map((c, i) => (
+          <span
+            key={i}
+            className="inline-block h-2.5 w-2"
+            style={{
+              backgroundColor: c === 0 ? "rgba(31,48,54,.30)" : fn(c, max),
+            }}
+          />
+        ))}
+      </span>
+      <span>{label}</span>
+    </span>
   );
 }

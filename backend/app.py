@@ -97,12 +97,8 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
                 WHERE h.enabled = TRUE
                 """
             )
-            total = int(await c.fetchval(
-                "SELECT COUNT(*) FROM hosts WHERE enabled = TRUE"
-            ))
-            stale_days_v = await c.fetchval(
-                "SELECT value FROM settings WHERE key='stale_days'"
-            )
+            total = int(await c.fetchval("SELECT COUNT(*) FROM hosts WHERE enabled = TRUE"))
+            stale_days_v = await c.fetchval("SELECT value FROM settings WHERE key='stale_days'")
             stale_rows = await c.fetch(
                 """
                 SELECT h.id AS host_id,
@@ -116,7 +112,10 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
             stale_days = int(DEFAULTS["stale_days"])
         else:
             import json as _json
-            stale_days = int(_json.loads(stale_days_v) if isinstance(stale_days_v, str) else stale_days_v)
+
+            stale_days = int(
+                _json.loads(stale_days_v) if isinstance(stale_days_v, str) else stale_days_v
+            )
 
         counts = {"BUSY": 0, "OCCUPIED": 0, "IDLE_R": 0, "FREE": 0, "UNREACH": 0, "STALE": 0}
         last_sample_ts: int | None = None
@@ -148,6 +147,7 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
         grps: set[str] = set()
         tags: set[str] = set()
         import json as _json
+
         for r in rows:
             if r["category"]:
                 cats.add(r["category"])
@@ -213,7 +213,7 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
             args.append(_json.dumps([tag]))
             i += 1
         if q:
-            where.append(f"(h.hostname ILIKE ${i} OR h.ssh_target ILIKE ${i+1})")
+            where.append(f"(h.hostname ILIKE ${i} OR h.ssh_target ILIKE ${i + 1})")
             args.extend([f"%{q}%", f"%{q}%"])
             i += 2
         where_sql = " WHERE " + " AND ".join(where)
@@ -246,7 +246,8 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
             if host_ids:
                 PRIORITY = ["BUSY", "IDLE_R", "OCCUPIED", "FREE", "UNREACH"]
                 prio_case = (
-                    "CASE state " + " ".join(f"WHEN '{s}' THEN {idx}" for idx, s in enumerate(PRIORITY))
+                    "CASE state "
+                    + " ".join(f"WHEN '{s}' THEN {idx}" for idx, s in enumerate(PRIORITY))
                     + f" ELSE {len(PRIORITY)} END"
                 )
                 hm_sql = f"""
@@ -268,7 +269,9 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
                     SELECT host_id, bucket_idx, state FROM ranked WHERE rn=1
                 """
                 hm_rows = await c.fetch(hm_sql, now, bucket_sec, host_ids, window_start, now)
-                best: dict[tuple[int, int], str] = {(r["host_id"], r["bucket_idx"]): r["state"] for r in hm_rows}
+                best: dict[tuple[int, int], str] = {
+                    (r["host_id"], r["bucket_idx"]): r["state"] for r in hm_rows
+                }
                 for hid in host_ids:
                     arr = ["NONE"] * buckets
                     for k in range(buckets):
@@ -285,9 +288,15 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
                     WHERE host_id = ANY($3::bigint[]) AND login_ts >= $4 AND login_ts < $5
                     GROUP BY host_id, bucket_idx
                     """,
-                    now, bucket_sec, host_ids, window_start, now,
+                    now,
+                    bucket_sec,
+                    host_ids,
+                    window_start,
+                    now,
                 )
-                lcounts: dict[tuple[int,int], int] = {(r["host_id"], r["bucket_idx"]): r["n"] for r in login_rows}
+                lcounts: dict[tuple[int, int], int] = {
+                    (r["host_id"], r["bucket_idx"]): r["n"] for r in login_rows
+                }
                 for hid in host_ids:
                     arr_l = [0] * buckets
                     for k in range(buckets):
@@ -301,9 +310,15 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
                     WHERE host_id = ANY($3::bigint[]) AND boot_ts >= $4 AND boot_ts < $5
                     GROUP BY host_id, bucket_idx
                     """,
-                    now, bucket_sec, host_ids, window_start, now,
+                    now,
+                    bucket_sec,
+                    host_ids,
+                    window_start,
+                    now,
                 )
-                bcounts: dict[tuple[int,int], int] = {(r["host_id"], r["bucket_idx"]): r["n"] for r in boot_rows}
+                bcounts: dict[tuple[int, int], int] = {
+                    (r["host_id"], r["bucket_idx"]): r["n"] for r in boot_rows
+                }
                 for hid in host_ids:
                     arr_b = [0] * buckets
                     for k in range(buckets):
@@ -321,17 +336,22 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
                     """,
                     host_ids,
                 )
-                last_login: dict[int, int] = {r["host_id"]: r["ll"] for r in ll_rows if r["ll"] is not None}
+                last_login: dict[int, int] = {
+                    r["host_id"]: r["ll"] for r in ll_rows if r["ll"] is not None
+                }
             else:
                 last_login = {}
 
             # ---- stale_threshold from settings ----
             stale_days_v = await c.fetchval("SELECT value FROM settings WHERE key='stale_days'")
             from backend.settings_defaults import DEFAULTS as _DEFAULTS
+
             if stale_days_v is None:
                 _stale_days = int(_DEFAULTS["stale_days"])
             else:
-                _stale_days = int(_json.loads(stale_days_v) if isinstance(stale_days_v, str) else stale_days_v)
+                _stale_days = int(
+                    _json.loads(stale_days_v) if isinstance(stale_days_v, str) else stale_days_v
+                )
             stale_threshold = _stale_days * 86400
 
         # ---- assemble output (契约对齐 backend.api.hosts) ----
@@ -370,37 +390,48 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
                 "mem_used_pct": d.get("latest_mem_used_pct"),
                 "last_login_ts": ll,
             }
-            hosts_out.append({
-                "id": hid,
-                "hostname": d["hostname"],
-                "ssh_target": d["ssh_target"],
-                "jump_target": d.get("jump_target"),
-                "category": d.get("category"),
-                # 注意:前端字段是 `group`,不是 group_name
-                "group": d.get("group_name"),
-                "tags": tags_v,
-                "state": cur_state,
-                "stale": stale,
-                "current": current,
-                "heatmap": heatmap.get(hid, ["NONE"] * buckets),
-                "vacancy_rate": None,
-                "login_heatmap": login_hm.get(hid, [0] * buckets),
-                "reboot_heatmap": reboot_hm.get(hid, [0] * buckets),
-            })
-        return {"hosts": hosts_out, "total": total, "window": window, "limit": limit, "offset": offset}
+            hosts_out.append(
+                {
+                    "id": hid,
+                    "hostname": d["hostname"],
+                    "ssh_target": d["ssh_target"],
+                    "jump_target": d.get("jump_target"),
+                    "category": d.get("category"),
+                    # 注意:前端字段是 `group`,不是 group_name
+                    "group": d.get("group_name"),
+                    "tags": tags_v,
+                    "state": cur_state,
+                    "stale": stale,
+                    "current": current,
+                    "heatmap": heatmap.get(hid, ["NONE"] * buckets),
+                    "vacancy_rate": None,
+                    "login_heatmap": login_hm.get(hid, [0] * buckets),
+                    "reboot_heatmap": reboot_hm.get(hid, [0] * buckets),
+                }
+            )
+        return {
+            "hosts": hosts_out,
+            "total": total,
+            "window": window,
+            "limit": limit,
+            "offset": offset,
+        }
 
     # ---- single host detail (契约对齐 backend.api.hosts.host_detail_endpoint) ----
     @app.get("/api/hosts/{host_id}")
     async def get_host(host_id: int, window: str = Query("7d")) -> dict[str, Any]:
         repo: PgRepo = app.state.repo  # type: ignore[assignment]
-        WINDOW_SPECS = {"24h": (24, 3600), "7d": (84, 7200), "30d": (30, 86400)}
+        # 详情页"钻取"语义:桶比首页更细 — 24h=1h/桶,7d=1h/桶,30d=1d/桶。
+        # 首页 7d/30d 是 7h、30h 桶,详情页用更细桶让用户看到日内/日级波动。
+        WINDOW_SPECS = {"24h": (24, 3600), "7d": (168, 3600), "30d": (30, 86400)}
         if window not in WINDOW_SPECS:
             raise HTTPException(422, f"invalid window: {window}")
-        buckets, bucket_sec = WINDOW_SPECS[window]
+        bucket_count, bucket_sec = WINDOW_SPECS[window]
         now = int(time.time())
-        window_start = now - buckets * bucket_sec
+        window_start = now - bucket_count * bucket_sec
 
         import json as _json
+
         async with repo.pool.acquire() as c:
             host = await c.fetchrow("SELECT * FROM hosts WHERE id=$1", host_id)
             if host is None:
@@ -412,28 +443,77 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
             win_row = await c.fetchrow(
                 'SELECT COUNT(*) AS logins, COUNT(DISTINCT "user") AS users '
                 "FROM sessions WHERE host_id=$1 AND login_ts>=$2",
-                host_id, window_start,
+                host_id,
+                window_start,
             )
             changes_rows = await c.fetch(
                 "SELECT ts, to_state FROM state_changes WHERE host_id=$1 AND ts>=$2 "
                 "ORDER BY ts DESC",
-                host_id, window_start,
+                host_id,
+                window_start,
             )
             sess_rows = await c.fetch(
                 'SELECT "user", from_ip, login_ts, logout_ts FROM sessions '
                 "WHERE host_id=$1 ORDER BY login_ts DESC LIMIT 10",
                 host_id,
             )
-            ll_v = await c.fetchval(
-                "SELECT MAX(login_ts) FROM sessions WHERE host_id=$1", host_id
+            ll_v = await c.fetchval("SELECT MAX(login_ts) FROM sessions WHERE host_id=$1", host_id)
+            stale_days_v = await c.fetchval("SELECT value FROM settings WHERE key='stale_days'")
+
+            # ---- buckets:登录 / 重启频次 + 登录明细(每桶最多 5 条 + 溢出计数) ----
+            # 桶索引方向 = "0=最远 (window_start),count-1=最近 (now 一侧)"
+            # 与首页 reverse 后的方向一致,但公式直接用 (ts - window_start) / bucket_sec 推。
+            login_count_rows = await c.fetch(
+                """
+                SELECT ((login_ts - $1) / $2)::int AS idx, COUNT(*) AS n
+                FROM sessions
+                WHERE host_id = $3 AND login_ts >= $1 AND login_ts < $4
+                GROUP BY idx
+                """,
+                window_start,
+                bucket_sec,
+                host_id,
+                now,
             )
-            stale_days_v = await c.fetchval(
-                "SELECT value FROM settings WHERE key='stale_days'"
+            boot_count_rows = await c.fetch(
+                """
+                SELECT ((boot_ts - $1) / $2)::int AS idx, COUNT(*) AS n
+                FROM boots
+                WHERE host_id = $3 AND boot_ts >= $1 AND boot_ts < $4
+                GROUP BY idx
+                """,
+                window_start,
+                bucket_sec,
+                host_id,
+                now,
+            )
+            login_detail_rows = await c.fetch(
+                """
+                WITH ranked AS (
+                  SELECT "user", login_ts, from_ip,
+                         ((login_ts - $1) / $2)::int AS idx,
+                         ROW_NUMBER() OVER (
+                           PARTITION BY ((login_ts - $1) / $2)::int
+                           ORDER BY login_ts DESC
+                         ) AS rn
+                  FROM sessions
+                  WHERE host_id = $3 AND login_ts >= $1 AND login_ts < $4
+                )
+                SELECT idx, rn, "user", login_ts, from_ip
+                FROM ranked
+                ORDER BY idx, rn
+                """,
+                window_start,
+                bucket_sec,
+                host_id,
+                now,
             )
 
         from backend.settings_defaults import DEFAULTS as _DEF
+
         stale_days = (
-            int(_DEF["stale_days"]) if stale_days_v is None
+            int(_DEF["stale_days"])
+            if stale_days_v is None
             else int(_json.loads(stale_days_v) if isinstance(stale_days_v, str) else stale_days_v)
         )
 
@@ -508,22 +588,59 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
                 else:
                     squeezed.append(seg)
             compacted = squeezed
-        timeline = [
-            {"ts": ts, "state": st, "duration_sec": dur} for ts, st, dur in compacted
-        ]
+        timeline = [{"ts": ts, "state": st, "duration_sec": dur} for ts, st, dur in compacted]
 
         sessions: list[dict[str, Any]] = []
         for s in sess_rows:
             logout = s["logout_ts"]
             end = logout if logout is not None else now
-            sessions.append({
-                "user": s["user"],
-                "from_ip": s["from_ip"],
-                "login_ts": s["login_ts"],
-                "logout_ts": logout,
-                "duration_sec": max(0, end - s["login_ts"]),
-                "alive": (logout is None),
-            })
+            sessions.append(
+                {
+                    "user": s["user"],
+                    "from_ip": s["from_ip"],
+                    "login_ts": s["login_ts"],
+                    "logout_ts": logout,
+                    "duration_sec": max(0, end - s["login_ts"]),
+                    "alive": (logout is None),
+                }
+            )
+
+        # ---- buckets:组装登录/重启计数与登录明细 ----
+        login_arr = [0] * bucket_count
+        for r in login_count_rows:
+            i = r["idx"]
+            if 0 <= i < bucket_count:
+                login_arr[i] = r["n"]
+        reboot_arr = [0] * bucket_count
+        for r in boot_count_rows:
+            i = r["idx"]
+            if 0 <= i < bucket_count:
+                reboot_arr[i] = r["n"]
+        login_detail: list[list[dict[str, Any]]] = [[] for _ in range(bucket_count)]
+        login_overflow = [0] * bucket_count
+        for r in login_detail_rows:
+            i = r["idx"]
+            if not (0 <= i < bucket_count):
+                continue
+            if r["rn"] <= 5:
+                login_detail[i].append(
+                    {
+                        "user": r["user"],
+                        "login_ts": r["login_ts"],
+                        "from_ip": r["from_ip"],
+                    }
+                )
+            else:
+                login_overflow[i] += 1
+        buckets_out = {
+            "count": bucket_count,
+            "bucket_sec": bucket_sec,
+            "start_ts": window_start,
+            "login": login_arr,
+            "reboot": reboot_arr,
+            "login_detail": login_detail,
+            "login_overflow": login_overflow,
+        }
 
         stale = (ll_v is None) or ((now - ll_v) > stale_days * 86400)
         d = dict(host)
@@ -554,6 +671,7 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
             "reasons": reasons,
             "timeline": timeline,
             "sessions": sessions,
+            "buckets": buckets_out,
         }
 
     # ---- settings ----
@@ -661,6 +779,4 @@ else:
 
     @app.get("/health")
     async def _health_missing() -> JSONResponse:
-        return JSONResponse(
-            {"ok": False, "error": "DUT_PULSE_DSN not set"}, status_code=503
-        )
+        return JSONResponse({"ok": False, "error": "DUT_PULSE_DSN not set"}, status_code=503)

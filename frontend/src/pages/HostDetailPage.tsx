@@ -80,7 +80,7 @@ export default function HostDetailPage() {
           <KpiGrid kpi={q.data.kpi} window={win} />
           <StateTimeline
             segments={q.data.timeline}
-            sessions={q.data.sessions}
+            buckets={q.data.buckets}
             window={win}
             onWindowChange={setWindow}
           />
