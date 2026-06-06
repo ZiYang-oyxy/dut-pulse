@@ -19,7 +19,7 @@ DEFAULTS: Final[dict[str, Any]] = {
     # sampling
     "sample_interval_sec": 60,  # int seconds
     "ssh_timeout_sec": 8,  # int seconds, 单机 SSH 上限
-    "ssh_concurrency": 16,  # int, 并发 collector 数
+    "ssh_concurrency": 64,  # int, 并发 collector 数(Phase1: 16→64)
     # retention
     "retention_days": 90,  # int days, samples 保留
     "raw_excerpt_keep_hours": 24,  # int hours, 原文片段保留
