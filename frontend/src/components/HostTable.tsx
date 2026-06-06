@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import {
   ChevronDown,
   ChevronUp,
@@ -190,12 +190,11 @@ export function HostTable({ hosts, loading = false }: Props) {
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const ROW_PX = 44;
-  const rowVirtualizer = useVirtualizer({
+  const rowVirtualizer = useWindowVirtualizer({
     count: items.length,
-    getScrollElement: () => scrollRef.current,
     estimateSize: () => ROW_PX,
     overscan: 12,
-    initialRect: { width: 1000, height: 600 },
+    scrollMargin: scrollRef.current?.offsetTop ?? 0,
   });
 
   if (loading) {
@@ -251,26 +250,28 @@ export function HostTable({ hosts, loading = false }: Props) {
   const renderedRange = usingFallback
     ? Array.from({ length: fallbackEnd }, (_, i) => ({ index: i, start: 0, end: 0 }))
     : virtualItems;
+  const scrollMargin = rowVirtualizer.options.scrollMargin;
   const paddingTop =
-    !usingFallback && virtualItems.length > 0 ? virtualItems[0].start : 0;
+    !usingFallback && virtualItems.length > 0
+      ? virtualItems[0].start - scrollMargin
+      : 0;
   const paddingBottom =
     !usingFallback && virtualItems.length > 0
-      ? totalSize - virtualItems[virtualItems.length - 1].end
+      ? totalSize - (virtualItems[virtualItems.length - 1].end - scrollMargin)
       : 0;
 
   return (
     <div
       ref={scrollRef}
-      className="bg-surface border border-border rounded-lg shadow-panel overflow-auto"
-      style={{ maxHeight: "72vh" }}
+      className="bg-surface border border-border rounded-lg shadow-panel"
     >
       <table
         data-testid="host-table"
         className="w-full min-w-[880px]"
         style={{ borderCollapse: "separate", borderSpacing: 0 }}
       >
-        <thead>
-          <tr className="[&>th]:bg-surface-2">
+        <thead className="sticky top-[72px] z-20">
+          <tr className="[&>th]:bg-surface-2 [&>th]:shadow-[inset_0_-1px_0_var(--border)]">
             {COLS.map((c) => {
               const sortable = !!c.key;
               const active = sortable && cur.sort === c.key;
