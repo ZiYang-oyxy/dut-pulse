@@ -1,66 +1,71 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { Download } from "lucide-react";
 import { Icon } from "../components/ui/Icon";
-import { SegmentedControl } from "../components/ui/SegmentedControl";
 import { ErrorBanner } from "../components/ui/ErrorBanner";
+import { FilterBar } from "../components/FilterBar";
 import { InsightsSummary } from "../components/InsightsSummary";
 import { HeatmapWeekHour } from "../components/HeatmapWeekHour";
 import { UtilizationTable } from "../components/UtilizationTable";
 import { ReportDrawer } from "../components/ReportDrawer";
 import {
+  getFacets,
   getInsightsHeatmap,
   getInsightsReport,
   getInsightsUtilization,
 } from "../lib/api";
-import type { InsightsParams, Window } from "../types";
-
-const WINDOW_OPTS: ReadonlyArray<{ value: Window; label: string }> = [
-  { value: "24h", label: "24h" },
-  { value: "7d", label: "7d" },
-  { value: "30d", label: "30d" },
-];
-
-function paramsFromSearch(sp: URLSearchParams): InsightsParams {
-  const w = sp.get("window");
-  return {
-    window: (w === "24h" || w === "7d" || w === "30d" ? w : "7d") as Window,
-    category: sp.get("category") || undefined,
-    group: sp.get("group") || undefined,
-    tag: sp.get("tag") || undefined,
-    q: sp.get("q") || undefined,
-  };
-}
+import { paramsFromSearch } from "../lib/filters";
+import type { InsightsParams } from "../types";
 
 export default function InsightsPage() {
-  const [sp, setSp] = useSearchParams();
-  const params = paramsFromSearch(sp);
-  const window = params.window ?? "7d";
+  const [sp] = useSearchParams();
+  // 共用 paramsFromSearch — 默认 window 走 7d(Insights 复盘视角)
+  const cur = paramsFromSearch(sp, { defaultWindow: "7d" });
+
+  const facetsQ = useQuery({ queryKey: ["facets"], queryFn: getFacets });
+
+  const insightsParams = useMemo<InsightsParams>(
+    () => ({
+      window: cur.window,
+      category: cur.category,
+      group: cur.group,
+      tag: cur.tag,
+      q: cur.q,
+    }),
+    [cur.window, cur.category, cur.group, cur.tag, cur.q],
+  );
 
   const utilQ = useQuery({
-    queryKey: ["insights-util", params],
-    queryFn: () => getInsightsUtilization(params),
+    queryKey: ["insights-util", insightsParams],
+    queryFn: () => getInsightsUtilization(insightsParams),
   });
   const heatQ = useQuery({
-    queryKey: ["insights-heat", params],
-    queryFn: () => getInsightsHeatmap(params),
+    queryKey: ["insights-heat", insightsParams],
+    queryFn: () => getInsightsHeatmap(insightsParams),
   });
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const reportQ = useQuery({
-    queryKey: ["insights-report", params],
-    queryFn: () => getInsightsReport(params),
+    queryKey: ["insights-report", insightsParams],
+    queryFn: () => getInsightsReport(insightsParams),
     enabled: drawerOpen,
   });
 
-  function setWindow(w: Window) {
-    const next = new URLSearchParams(sp);
-    next.set("window", w);
-    setSp(next, { replace: true });
-  }
-
   const err = utilQ.error || heatQ.error;
+
+  const categoryOptions = useMemo(
+    () => (facetsQ.data?.categories ?? []).map((c) => ({ value: c, label: c })),
+    [facetsQ.data?.categories],
+  );
+  const groupOptions = useMemo(
+    () => (facetsQ.data?.groups ?? []).map((g) => ({ value: g, label: g })),
+    [facetsQ.data?.groups],
+  );
+  const tagOptions = useMemo(
+    () => (facetsQ.data?.tags ?? []).map((t) => ({ value: t, label: t })),
+    [facetsQ.data?.tags],
+  );
 
   return (
     <div data-testid="page-insights" className="space-y-3 sm:space-y-4">
@@ -69,15 +74,7 @@ export default function InsightsPage() {
         <span className="text-fg-muted text-xs">
           展示窗口内的占用率、时段热力与导出周报
         </span>
-        <div className="ml-auto flex items-center gap-2">
-          <SegmentedControl
-            ariaLabel="时间窗口"
-            value={window}
-            options={WINDOW_OPTS}
-            onChange={setWindow}
-            data-testid="insights-window"
-            optionTestId={(v) => `insights-window-${v}`}
-          />
+        <div className="ml-auto">
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
@@ -88,6 +85,15 @@ export default function InsightsPage() {
           </button>
         </div>
       </div>
+
+      <FilterBar
+        categoryOptions={categoryOptions}
+        groupOptions={groupOptions}
+        tagOptions={tagOptions}
+        hideState
+        hideRefresh
+        defaultWindow="7d"
+      />
 
       {err && (
         <ErrorBanner

@@ -26,6 +26,12 @@ interface Props {
   categoryOptions: MultiSelectOption[];
   groupOptions: MultiSelectOption[];
   tagOptions: MultiSelectOption[];
+  /** 隐藏 state 多选(Insights 不需要) */
+  hideState?: boolean;
+  /** 隐藏右侧"刷新"按钮 + RefreshIndicator(Insights 当前不需要) */
+  hideRefresh?: boolean;
+  /** URL 缺省 window 时使用此值(默认 24h) */
+  defaultWindow?: Window;
 }
 
 interface IconInputProps {
@@ -146,13 +152,20 @@ function ActiveFilterChips({ cur, onClear, onClearAll }: ActiveChipsProps) {
   );
 }
 
-export function FilterBar({ categoryOptions, groupOptions, tagOptions }: Props) {
+export function FilterBar({
+  categoryOptions,
+  groupOptions,
+  tagOptions,
+  hideState = false,
+  hideRefresh = false,
+  defaultWindow = "24h",
+}: Props) {
   const [sp, setSp] = useSearchParams();
-  const cur = paramsFromSearch(sp);
+  const cur = paramsFromSearch(sp, { defaultWindow });
   const { refresh } = useManualRefresh();
 
   function patch(next: Partial<typeof cur>) {
-    setSp(searchFromParams({ ...cur, ...next }), { replace: true });
+    setSp(searchFromParams({ ...cur, ...next }, { defaultWindow }), { replace: true });
   }
 
   function clearKey(k: ChipKey) {
@@ -167,7 +180,7 @@ export function FilterBar({ categoryOptions, groupOptions, tagOptions }: Props) 
     setSp(new URLSearchParams(), { replace: true });
   }
 
-  const win = cur.window ?? "24h";
+  const win = cur.window ?? defaultWindow;
 
   return (
     <div
@@ -209,16 +222,18 @@ export function FilterBar({ categoryOptions, groupOptions, tagOptions }: Props) 
           placeholder="全部标签"
           className="flex-1 min-w-[160px]"
         />
-        <MultiSelect
-          testId="filter-state"
-          ariaLabel="状态筛选"
-          value={cur.state ?? []}
-          options={STATE_OPTIONS}
-          onChange={(v) => patch({ state: v as State[] })}
-          placeholder="全部状态"
-          searchable={false}
-          className="flex-1 min-w-[140px]"
-        />
+        {!hideState && (
+          <MultiSelect
+            testId="filter-state"
+            ariaLabel="状态筛选"
+            value={cur.state ?? []}
+            options={STATE_OPTIONS}
+            onChange={(v) => patch({ state: v as State[] })}
+            placeholder="全部状态"
+            searchable={false}
+            className="flex-1 min-w-[140px]"
+          />
+        )}
 
         <div
           data-testid="window-bar"
@@ -248,6 +263,7 @@ export function FilterBar({ categoryOptions, groupOptions, tagOptions }: Props) 
           })}
         </div>
 
+        {!hideRefresh && (
         <div className="ml-3 pl-3 border-l border-border flex items-center gap-2">
           <RefreshIndicator queryKeyPrefixes={REFRESH_KEYS} />
           <Button
@@ -259,6 +275,7 @@ export function FilterBar({ categoryOptions, groupOptions, tagOptions }: Props) 
             onClick={refresh}
           />
         </div>
+        )}
       </div>
 
       {hasAnyFilter(cur) && (

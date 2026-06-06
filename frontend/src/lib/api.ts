@@ -86,9 +86,9 @@ export function sampleNow(id: number): Promise<SampleNowResponse> {
 function insightsQuery(p: InsightsParams): string {
   const q = new URLSearchParams();
   if (p.window) q.set("window", p.window);
-  if (p.category) q.set("category", p.category);
-  if (p.group) q.set("group", p.group);
-  if (p.tag) q.set("tag", p.tag);
+  if (p.category) for (const c of p.category) q.append("category", c);
+  if (p.group) for (const g of p.group) q.append("group", g);
+  if (p.tag) for (const t of p.tag) q.append("tag", t);
   if (p.q) q.set("q", p.q);
   const qs = q.toString();
   return qs ? `?${qs}` : "";

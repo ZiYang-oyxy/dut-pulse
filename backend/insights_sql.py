@@ -35,15 +35,21 @@ def window_bounds(window: str, now_ts: int | None = None) -> tuple[int, int]:
 
 
 def build_facet_clause(
-    category: str | None,
-    group: str | None,
-    tag: str | None,
+    category: list[str] | str | None,
+    group: list[str] | str | None,
+    tag: list[str] | str | None,
     q: str | None,
     *,
     next_arg_idx: int,
     host_alias: str = "h",
 ) -> tuple[str, list[Any], int]:
     """生成 hosts facet WHERE 片段(只过滤 hosts 表字段)。
+
+    入参支持多值(list)和单值(str)— 与 hosts list 端点行为对齐:
+      - category: 多值时 ``category IN (...)``,语义"任一匹配"
+      - group: 同 category
+      - tag: 多值时多个 tag 视为 AND(主机 tags 包含所有给定 tag,沿用 hosts list 行为)
+      - q: 仅单值,hostname/ssh_target ILIKE
 
     返回:
       sql_fragment: " AND <expr> AND <expr>..." (空时返回 "")
@@ -53,21 +59,29 @@ def build_facet_clause(
     parts: list[str] = []
     args: list[Any] = []
     i = next_arg_idx
-    if category:
-        parts.append(f"{host_alias}.category = ${i}")
-        args.append(category)
+
+    cats = _to_list(category)
+    if cats:
+        # category = ANY($i::text[])  对单值/多值都自然
+        parts.append(f"{host_alias}.category = ANY(${i}::text[])")
+        args.append(cats)
         i += 1
-    if group:
-        parts.append(f"{host_alias}.group_name = ${i}")
-        args.append(group)
+
+    grps = _to_list(group)
+    if grps:
+        parts.append(f"{host_alias}.group_name = ANY(${i}::text[])")
+        args.append(grps)
         i += 1
-    if tag:
-        # tags @> jsonb 数组包含
-        parts.append(f"{host_alias}.tags @> ${i}::jsonb")
+
+    tags = _to_list(tag)
+    if tags:
+        # tags @> jsonb 数组包含 — 多 tag 视为 AND(主机必须同时拥有所有给定 tag)
         import json as _json
 
-        args.append(_json.dumps([tag]))
+        parts.append(f"{host_alias}.tags @> ${i}::jsonb")
+        args.append(_json.dumps(tags))
         i += 1
+
     if q:
         parts.append(
             f"({host_alias}.hostname ILIKE ${i} OR {host_alias}.ssh_target ILIKE ${i + 1})"
@@ -77,6 +91,14 @@ def build_facet_clause(
     if not parts:
         return "", args, i
     return " AND " + " AND ".join(parts), args, i
+
+
+def _to_list(v: list[str] | str | None) -> list[str]:
+    if v is None:
+        return []
+    if isinstance(v, list):
+        return [s for s in v if s]
+    return [v] if v else []
 
 
 def build_utilization_sql(

@@ -14,25 +14,30 @@ function parseSort(raw: string | null): { sort?: SortKey; sortDir?: SortDir } {
 
 export function paramsFromSearch(
   sp: URLSearchParams,
+  opts: { defaultWindow?: Window } = {},
 ): Required<
   Pick<ListHostsParams, "window" | "tag" | "category" | "group" | "state">
 > &
   ListHostsParams {
   const win = sp.get("window") as Window | null;
   const { sort, sortDir } = parseSort(sp.get("sort"));
+  const defaultWindow = opts.defaultWindow ?? "24h";
   return {
     category: sp.getAll("category"),
     group: sp.getAll("group"),
     tag: sp.getAll("tag"),
     state: sp.getAll("state").filter((s): s is State => VALID_STATES.includes(s as State)),
     q: sp.get("q") || undefined,
-    window: VALID_WINDOWS.includes(win as Window) ? (win as Window) : "24h",
+    window: VALID_WINDOWS.includes(win as Window) ? (win as Window) : defaultWindow,
     sort,
     sortDir,
   };
 }
 
-export function searchFromParams(p: ListHostsParams): URLSearchParams {
+export function searchFromParams(
+  p: ListHostsParams,
+  opts: { defaultWindow?: Window } = {},
+): URLSearchParams {
   const out = new URLSearchParams();
   if (p.category && p.category.length > 0) {
     for (const c of p.category) out.append("category", c);
@@ -47,7 +52,8 @@ export function searchFromParams(p: ListHostsParams): URLSearchParams {
     for (const s of p.state) out.append("state", s);
   }
   if (p.q) out.set("q", p.q);
-  if (p.window && p.window !== "24h") out.set("window", p.window);
+  const defaultWindow = opts.defaultWindow ?? "24h";
+  if (p.window && p.window !== defaultWindow) out.set("window", p.window);
   if (p.sort) {
     out.set("sort", p.sortDir === "desc" ? `${p.sort}:desc` : p.sort);
   }

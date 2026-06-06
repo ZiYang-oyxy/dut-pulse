@@ -38,17 +38,38 @@ def test_facet_clause_empty():
     assert nxt == 3
 
 
-def test_facet_clause_all():
+def test_facet_clause_all_singletons():
     sql, args, nxt = build_facet_clause("c", "g", "t", "abc", next_arg_idx=3)
-    # 类型注解 + 4 个 placeholder
     assert "$3" in sql and "$4" in sql and "$5" in sql and "$6" in sql and "$7" in sql
-    # 4 args:category, group, tag-as-jsonb-list, q-like, q-like
+    # 5 args: category-as-list, group-as-list, tag-as-jsonb-list, q-like, q-like
     assert len(args) == 5
-    assert args[0] == "c"
-    assert args[1] == "g"
+    assert args[0] == ["c"]
+    assert args[1] == ["g"]
     assert "[" in args[2] and "t" in args[2]
     assert args[3] == "%abc%"
     assert nxt == 8
+
+
+def test_facet_clause_multi_values():
+    sql, args, nxt = build_facet_clause(
+        ["c1", "c2"], ["g1"], ["t1", "t2"], None, next_arg_idx=1
+    )
+    assert "ANY($1::text[])" in sql
+    assert "ANY($2::text[])" in sql
+    assert "$3::jsonb" in sql
+    assert args[0] == ["c1", "c2"]
+    assert args[1] == ["g1"]
+    # tag jsonb 是 JSON-encoded list-of-strings
+    assert "t1" in args[2] and "t2" in args[2]
+    assert nxt == 4
+
+
+def test_facet_clause_mixed_empty_strings_filtered():
+    # 空串 / None 不污染 SQL
+    sql, args, nxt = build_facet_clause(["", None], None, [""], None, next_arg_idx=1)  # type: ignore[list-item]
+    assert sql == ""
+    assert args == []
+    assert nxt == 1
 
 
 def test_utilization_sql_has_required_ctes():

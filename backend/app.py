@@ -681,9 +681,9 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
     @app.get("/api/insights/utilization")
     async def insights_utilization(
         window: str = Query("7d"),
-        category: str | None = Query(None),
-        group: str | None = Query(None),
-        tag: str | None = Query(None),
+        category: list[str] | None = Query(None),  # noqa: B008
+        group: list[str] | None = Query(None),  # noqa: B008
+        tag: list[str] | None = Query(None),  # noqa: B008
         q: str | None = Query(None),
     ) -> dict[str, Any]:
         from backend.insights_sql import (
@@ -720,9 +720,9 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
     @app.get("/api/insights/heatmap")
     async def insights_heatmap(
         window: str = Query("7d"),
-        category: str | None = Query(None),
-        group: str | None = Query(None),
-        tag: str | None = Query(None),
+        category: list[str] | None = Query(None),  # noqa: B008
+        group: list[str] | None = Query(None),  # noqa: B008
+        tag: list[str] | None = Query(None),  # noqa: B008
         q: str | None = Query(None),
     ) -> dict[str, Any]:
         from backend.insights_sql import (
@@ -758,9 +758,9 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
     @app.get("/api/insights/report")
     async def insights_report(
         window: str = Query("7d"),
-        category: str | None = Query(None),
-        group: str | None = Query(None),
-        tag: str | None = Query(None),
+        category: list[str] | None = Query(None),  # noqa: B008
+        group: list[str] | None = Query(None),  # noqa: B008
+        tag: list[str] | None = Query(None),  # noqa: B008
         q: str | None = Query(None),
     ) -> dict[str, Any]:
         from backend.insights_sql import (

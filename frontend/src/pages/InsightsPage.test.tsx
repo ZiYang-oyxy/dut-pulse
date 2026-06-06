@@ -10,6 +10,12 @@ const SUMMARY = {
   counts: { BUSY: 0, OCCUPIED: 0, IDLE_R: 0, FREE: 2, UNREACH: 0, AUTHFAIL: 0, STALE: 0 },
 };
 
+const FACETS = {
+  categories: ["prod", "dev"],
+  groups: ["g1"],
+  tags: ["a", "b"],
+};
+
 const UTIL = {
   window: "7d",
   window_start_ts: 0,
@@ -25,9 +31,9 @@ const UTIL = {
     {
       host_id: 1,
       hostname: "alpha",
-      category: null,
-      group: null,
-      tags: ["prod"],
+      category: "prod",
+      group: "g1",
+      tags: ["a"],
       busy_pct: 90.0,
       occupancy_pct: 95.0,
       waste_pct: 5.0,
@@ -40,9 +46,9 @@ const UTIL = {
     {
       host_id: 2,
       hostname: "beta",
-      category: null,
-      group: null,
-      tags: [],
+      category: "dev",
+      group: "g1",
+      tags: ["b"],
       busy_pct: 5.0,
       occupancy_pct: 8.0,
       waste_pct: 3.0,
@@ -69,30 +75,32 @@ const HEAT = {
 beforeEach(() => {
   server.use(
     http.get("/api/summary", () => HttpResponse.json(SUMMARY)),
+    http.get("/api/facets", () => HttpResponse.json(FACETS)),
     http.get("/api/insights/utilization", () => HttpResponse.json(UTIL)),
     http.get("/api/insights/heatmap", () => HttpResponse.json(HEAT)),
   );
 });
 
-test("renders summary, heatmap and utilization rows", async () => {
+test("renders summary, heatmap, table and FilterBar", async () => {
   renderWithProviders(<App />, { route: "/insights" });
   await waitFor(() => {
     expect(screen.getByTestId("page-insights")).toBeInTheDocument();
+    expect(screen.getByTestId("filter-bar")).toBeInTheDocument();
     expect(screen.getByTestId("insights-summary")).toBeInTheDocument();
     expect(screen.getByTestId("heatmap-week-hour")).toBeInTheDocument();
     expect(screen.getByTestId("utilization-table")).toBeInTheDocument();
     expect(screen.getByTestId("row-1")).toHaveTextContent("alpha");
     expect(screen.getByTestId("row-2")).toHaveTextContent("beta");
   });
-  // 默认按 busy_pct desc → alpha 排在 beta 前面(已经满足)
-  const rows = screen.getAllByTestId(/^row-/);
-  expect(rows[0]).toHaveAttribute("data-testid", "row-1");
+  // state 多选不应出现在 Insights
+  expect(screen.queryByTestId("filter-state")).not.toBeInTheDocument();
+  // refresh 按钮也隐藏
+  expect(screen.queryByTestId("refresh-button")).not.toBeInTheDocument();
 });
 
 test("clicking column header toggles sort direction", async () => {
   renderWithProviders(<App />, { route: "/insights" });
   await screen.findByTestId("row-1");
-  // 点击 busy_pct 列头切换为 asc → beta(5%) 在 alpha(90%) 前
   await userEvent.click(screen.getByTestId("col-busy_pct"));
   await waitFor(() => {
     const rows = screen.getAllByTestId(/^row-/);
@@ -120,7 +128,7 @@ test("opens report drawer and shows markdown", async () => {
   });
 });
 
-test("window switcher updates URL and refetches", async () => {
+test("window switch updates URL and refetches", async () => {
   let lastWindow = "";
   server.use(
     http.get("/api/insights/utilization", ({ request }) => {
@@ -128,8 +136,21 @@ test("window switcher updates URL and refetches", async () => {
       return HttpResponse.json({ ...UTIL, window: lastWindow as "7d" });
     }),
   );
-  renderWithProviders(<App />, { route: "/insights?window=7d" });
+  renderWithProviders(<App />, { route: "/insights" });
   await screen.findByTestId("row-1");
-  await userEvent.click(screen.getByTestId("insights-window-30d"));
+  // FilterBar 的 window-30d 按钮
+  await userEvent.click(screen.getByTestId("window-30d"));
   await waitFor(() => expect(lastWindow).toBe("30d"));
+});
+
+test("filter passes category param to insights endpoint (multi-select)", async () => {
+  let lastCategories: string[] = [];
+  server.use(
+    http.get("/api/insights/utilization", ({ request }) => {
+      lastCategories = new URL(request.url).searchParams.getAll("category");
+      return HttpResponse.json(UTIL);
+    }),
+  );
+  renderWithProviders(<App />, { route: "/insights?category=prod&category=dev" });
+  await waitFor(() => expect(lastCategories).toEqual(["prod", "dev"]));
 });

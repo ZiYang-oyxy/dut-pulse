@@ -227,9 +227,9 @@ export interface InsightsReportResponse {
 
 export interface InsightsParams {
   window?: Window;
-  category?: string;
-  group?: string;
-  tag?: string;
+  category?: string[];
+  group?: string[];
+  tag?: string[];
   q?: string;
 }
 
