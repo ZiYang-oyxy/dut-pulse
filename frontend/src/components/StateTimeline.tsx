@@ -111,7 +111,7 @@ function HeatRow({
           data-idx={i}
           data-testid={`${testIdPrefix}-cell-${i}`}
           className="flex-1"
-          style={{ backgroundColor: colorFn(c, max) }}
+          style={{ backgroundColor: colorFn(c, max, false) }}
         />
       ))}
     </div>
@@ -441,7 +441,7 @@ function LegendRamp({
             key={i}
             className="inline-block h-2.5 w-2"
             style={{
-              backgroundColor: c === 0 ? "rgba(31,48,54,.30)" : fn(c, max),
+              backgroundColor: c === 0 ? "rgba(31,48,54,.30)" : fn(c, max, false),
             }}
           />
         ))}

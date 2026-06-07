@@ -15,6 +15,9 @@ import { CellTooltip, useCellTooltip } from "./ui/CellTooltip";
 interface Props {
   host: HostListItem;
   window: Window;
+  /** 列表全局归一化分母,见 HostTable 计算说明。0 时 FreqBar 退化为自归一。 */
+  loginMax?: number;
+  rebootMax?: number;
 }
 
 const STATE_VAR: Record<State, string> = {
@@ -119,7 +122,7 @@ function TagsCell({ tags }: { tags: string[] }) {
 // props 浅比较短路 —— host 引用未变(react-query 数据稳定)的行不再 reconcile，
 // 整棵子树(StateBadge/EnergyBars/Heatbar/FreqBar/Chip…)随之跳过。
 // 行自身 hover 改的是内部 useCellTooltip state，仍会(也只会)重渲当前行。
-export const HostRow = memo(function HostRow({ host, window: win }: Props) {
+export const HostRow = memo(function HostRow({ host, window: win, loginMax, rebootMax }: Props) {
   const nav = useNavigate();
   const { tip, show, hide } = useCellTooltip();
   const c = host.current;
@@ -204,6 +207,7 @@ export const HostRow = memo(function HostRow({ host, window: win }: Props) {
             testId={`freqbar-reboot-${host.id}`}
             counts={host.reboot_heatmap ?? []}
             variant="reboot"
+            globalMax={rebootMax}
             className="mb-[3px]"
             onCellEnter={(rect, idx, count) =>
               show(
@@ -248,6 +252,7 @@ export const HostRow = memo(function HostRow({ host, window: win }: Props) {
           <FreqBar
             testId={`freqbar-login-${host.id}`}
             counts={host.login_heatmap ?? []}
+            globalMax={loginMax}
             className="mt-[3px]"
             onCellEnter={(rect, idx, count) =>
               show(

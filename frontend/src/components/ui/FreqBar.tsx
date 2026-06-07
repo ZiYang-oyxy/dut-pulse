@@ -7,6 +7,12 @@ interface Props {
   className?: string;
   ariaLabel?: string;
   testId?: string;
+  /**
+   * 全局归一化分母 = 当前列表内所有机器的桶最大计数(同一 variant 共享)。
+   * 跨机色深可比;HostTable 在渲染前一次性算出并下传。
+   * 缺省回退为自归一(详情页等单机场景),保持向后兼容。
+   */
+  globalMax?: number;
   /** 逐桶悬停回调（零延迟富信息浮层）。idx 即原始索引（FreqBar 不裁剪）。 */
   onCellEnter?: (rect: DOMRect, idx: number, count: number) => void;
   onCellLeave?: () => void;
@@ -16,9 +22,9 @@ interface Props {
  * 登录频次热力条 — 与 Heatbar 同构(等宽 cell、桶数一致、时间轴对齐)，用单色红
  * (busy #FF5577)按计数归一化色深:登录越多越红,与"机器越忙越红"趋势一致。
  *
- * 归一化分母 = 该机窗口内最大登录次数(每机自归一化)：跨机绝对次数差异大，全局
- * 归一会让多数机恒为最浅；自归一突出"这台机最近哪段最频繁"。代价是色深不可横向
- * 比较，故 tooltip 给出绝对次数补足。
+ * 归一化策略:全局对数归一 + floor 兜底(见 states.ts loginHeatColor)。
+ *   - 列表场景由调用方传 globalMax,跨机色深可比("深红 = 登录多",符合直觉)。
+ *   - 单机场景不传 globalMax 时退化为自归一,行为兼容旧调用。
  *
  * 不做 Heatbar 的前导 NONE 裁剪：频次无 NONE 概念，0 次桶呈底色即合理。
  *
@@ -33,11 +39,12 @@ export function FreqBar({
   className = "",
   ariaLabel,
   testId,
+  globalMax,
   onCellEnter,
   onCellLeave,
 }: Props) {
   if (!counts?.length) return null;
-  const max = Math.max(1, ...counts);
+  const max = globalMax && globalMax > 0 ? globalMax : Math.max(1, ...counts);
   const gapClass = counts.length > GAP_THRESHOLD ? "gap-0" : "gap-[2px]";
   const colorFn = variant === "reboot" ? rebootHeatColor : loginHeatColor;
   const label = ariaLabel ?? (variant === "reboot" ? "reboot frequency" : "login frequency");

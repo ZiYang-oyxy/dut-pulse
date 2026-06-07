@@ -194,6 +194,21 @@ export function HostTable({ hosts, loading = false }: Props) {
     return out;
   }, [normal, abnormal]);
 
+  // 全局归一化分母:列表内所有机器的桶最大值,login/reboot 各一份。
+  // 让 FreqBar 跨机色深可比 —— "深红 = 登录绝对多",而不是"该机自身峰值"。
+  // 复杂度 O(N × buckets),N 通常 <= 几百、buckets 24/168,实测 <1ms。
+  const { loginMax, rebootMax } = useMemo(() => {
+    let lm = 0;
+    let rm = 0;
+    for (const h of hosts) {
+      const lh = h.login_heatmap;
+      if (lh) for (const c of lh) if (c > lm) lm = c;
+      const rh = h.reboot_heatmap;
+      if (rh) for (const c of rh) if (c > rm) rm = c;
+    }
+    return { loginMax: lm, rebootMax: rm };
+  }, [hosts]);
+
   const scrollRef = useRef<HTMLDivElement>(null);
   const ROW_PX = 44;
   const rowVirtualizer = useWindowVirtualizer({
@@ -333,7 +348,15 @@ export function HostTable({ hosts, loading = false }: Props) {
                 </tr>
               );
             }
-            return <HostRow key={it.host.id} host={it.host} window={cur.window} />;
+            return (
+              <HostRow
+                key={it.host.id}
+                host={it.host}
+                window={cur.window}
+                loginMax={loginMax}
+                rebootMax={rebootMax}
+              />
+            );
           })}
           {paddingBottom > 0 && (
             <tr aria-hidden="true" style={{ height: paddingBottom }}>

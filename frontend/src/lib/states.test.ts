@@ -55,24 +55,34 @@ describe("vacancyColor", () => {
   });
 });
 
+// 新语义:全局对数归一 + HEAT_FLOOR=5 兜底,跨机色深可比。
 describe("loginHeatColor", () => {
   it("0 次 → 透明", () => {
     expect(loginHeatColor(0, 5)).toBe("transparent");
   });
 
-  it("达到 max → alpha≈1", () => {
-    expect(alphaOf(loginHeatColor(5, 5))).toBeCloseTo(1, 2);
+  it("count 达到 globalMax(≥floor) → alpha≈1", () => {
+    expect(alphaOf(loginHeatColor(20, 20))).toBeCloseTo(1, 2);
   });
 
-  it("非零计数 alpha 随次数升高且 ≥ 0.15", () => {
-    const low = alphaOf(loginHeatColor(1, 10));
-    const high = alphaOf(loginHeatColor(8, 10));
+  it("非零计数 alpha 随次数单调升 且 ≥ 0.15", () => {
+    const low = alphaOf(loginHeatColor(1, 50));
+    const high = alphaOf(loginHeatColor(40, 50));
     expect(low).toBeGreaterThanOrEqual(0.15);
     expect(high).toBeGreaterThan(low);
   });
 
-  it("max=0 不除零(下限 1)", () => {
-    expect(alphaOf(loginHeatColor(1, 0))).toBeCloseTo(1, 2);
+  it("globalMax 极小时 floor 接管:1 次不会被拉满", () => {
+    // 旧自归一行为下 alpha=1.0;新公式下 floor=5 → log2/log6 ≈ 0.387 → alpha ≈ 0.48
+    const a = alphaOf(loginHeatColor(1, 1));
+    expect(a).toBeLessThan(0.6);
+    expect(a).toBeGreaterThanOrEqual(0.15);
+  });
+
+  it("跨机可比:同 globalMax 下 count 大者更深", () => {
+    const lo = alphaOf(loginHeatColor(2, 30));
+    const hi = alphaOf(loginHeatColor(20, 30));
+    expect(hi).toBeGreaterThan(lo);
   });
 });
 
@@ -81,18 +91,20 @@ describe("rebootHeatColor", () => {
     expect(rebootHeatColor(0, 5)).toBe("transparent");
   });
 
-  it("达到 max → alpha≈1", () => {
-    expect(alphaOf(rebootHeatColor(5, 5))).toBeCloseTo(1, 2);
+  it("count 达到 globalMax(≥floor) → alpha≈1", () => {
+    expect(alphaOf(rebootHeatColor(20, 20))).toBeCloseTo(1, 2);
   });
 
-  it("非零计数 alpha 随次数升高且 ≥ 0.15", () => {
-    const low = alphaOf(rebootHeatColor(1, 10));
-    const high = alphaOf(rebootHeatColor(8, 10));
+  it("非零计数 alpha 随次数单调升 且 ≥ 0.15", () => {
+    const low = alphaOf(rebootHeatColor(1, 50));
+    const high = alphaOf(rebootHeatColor(40, 50));
     expect(low).toBeGreaterThanOrEqual(0.15);
     expect(high).toBeGreaterThan(low);
   });
 
-  it("max=0 不除零(下限 1)", () => {
-    expect(alphaOf(rebootHeatColor(1, 0))).toBeCloseTo(1, 2);
+  it("globalMax 极小时 floor 接管:1 次不会被拉满", () => {
+    const a = alphaOf(rebootHeatColor(1, 1));
+    expect(a).toBeLessThan(0.6);
+    expect(a).toBeGreaterThanOrEqual(0.15);
   });
 });

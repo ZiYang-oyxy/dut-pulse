@@ -106,25 +106,31 @@ export function vacancyColor(rate: number): string {
 }
 
 /**
- * 登录频次热力色深 — 单色红(busy #FF5577)按计数归一化透明度。
- * 登录越多越红,与"机器越忙越红"的状态趋势保持一致。
- * count=0 → 透明(呈底色);否则 alpha 从 0.15 线性升到 1.0。
- * max 为该机窗口内最大登录次数(每机自归一化,见计划边界说明)。
+ * 登录频次热力色深 — 单色红(busy #FF5577),log1p 归一化透明度。
+ *
+ * 两种使用模式:
+ *   - 列表(HostTable / FreqBar): max 传全局桶峰值, applyFloor=true(默认) →
+ *     HEAT_FLOOR=5 兜底,跨机色深可比、单次登录不会被拉满。
+ *   - 单机(详情页 StateTimeline): max 传该机自身桶峰值, applyFloor=false →
+ *     "该机峰值=满深"语义,突出本机最频繁时段。log1p 仍生效,长尾不会把其它桶压成最浅。
+ *
+ * count=0 → 透明(呈底色);非零 count alpha ∈ [0.15, 1.0]。
  */
-export function loginHeatColor(count: number, max: number): string {
+const HEAT_FLOOR = 5;
+
+export function loginHeatColor(count: number, max: number, applyFloor = true): string {
   if (count <= 0) return "transparent";
-  const m = Math.max(1, max);
-  const alpha = 0.15 + 0.85 * (count / m);
+  const m = applyFloor ? Math.max(HEAT_FLOOR, max, count) : Math.max(1, max, count);
+  const alpha = 0.15 + 0.85 * (Math.log1p(count) / Math.log1p(m));
   return `rgba(255, 85, 119, ${alpha.toFixed(3)})`;
 }
 
 /**
- * 重启次数色深 — 单色蓝(#3B82F6)按计数归一化透明度。
- * 与 loginHeatColor 镜像;count=0 透明,否则 alpha 从 0.15 线性升到 1.0。
+ * 重启次数色深 — 单色蓝(#3B82F6),与 loginHeatColor 镜像。
  */
-export function rebootHeatColor(count: number, max: number): string {
+export function rebootHeatColor(count: number, max: number, applyFloor = true): string {
   if (count <= 0) return "transparent";
-  const m = Math.max(1, max);
-  const alpha = 0.15 + 0.85 * (count / m);
+  const m = applyFloor ? Math.max(HEAT_FLOOR, max, count) : Math.max(1, max, count);
+  const alpha = 0.15 + 0.85 * (Math.log1p(count) / Math.log1p(m));
   return `rgba(59, 130, 246, ${alpha.toFixed(3)})`;
 }
