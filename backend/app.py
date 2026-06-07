@@ -690,6 +690,7 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
             WINDOW_SEC,
             aggregate_summary,
             build_facet_clause,
+            build_top_users_sql,
             build_utilization_sql,
             row_to_utilization,
             window_bounds,
@@ -702,18 +703,31 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
         facet_sql, facet_args, _ = build_facet_clause(
             category, group, tag, q, next_arg_idx=3
         )
-        sql = build_utilization_sql(facet_sql)
         async with repo.pool.acquire() as c:
-            db_rows = await c.fetch(sql, ws, we, *facet_args)
+            db_rows = await c.fetch(
+                build_utilization_sql(facet_sql), ws, we, *facet_args
+            )
+            top_user_rows = await c.fetch(
+                build_top_users_sql(facet_sql), ws, we, *facet_args
+            )
         rows_dicts = [dict(r) for r in db_rows]
         api_rows = [row_to_utilization(r, WINDOW_SEC[window]) for r in rows_dicts]
         summary_obj = aggregate_summary(rows_dicts, WINDOW_SEC[window])
+        top_users = [
+            {
+                "user": r["user_name"],
+                "session_sec": int(r["sess_sec"] or 0),
+                "host_count": int(r["host_count"] or 0),
+            }
+            for r in top_user_rows
+        ]
         return {
             "window": window,
             "window_start_ts": ws,
             "window_end_ts": we,
             "summary": summary_obj,
             "rows": api_rows,
+            "top_users": top_users,
         }
 
     # ---- insights: weekly heatmap ----
@@ -754,6 +768,43 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
             "cells": cells,
         }
 
+    # ---- insights: daily series (趋势 + 日历热力 共用) ----
+    @app.get("/api/insights/daily")
+    async def insights_daily(
+        window: str = Query("30d"),
+        category: list[str] | None = Query(None),  # noqa: B008
+        group: list[str] | None = Query(None),  # noqa: B008
+        tag: list[str] | None = Query(None),  # noqa: B008
+        q: str | None = Query(None),
+    ) -> dict[str, Any]:
+        from backend.insights_sql import (
+            WINDOW_SEC,
+            build_daily_sql,
+            build_facet_clause,
+            daily_row_to_point,
+            window_bounds,
+        )
+
+        repo: PgRepo = app.state.repo  # type: ignore[assignment]
+        if window not in WINDOW_SEC:
+            raise HTTPException(422, f"invalid window: {window}")
+        ws, we = window_bounds(window)
+        tz = os.environ.get("DUT_PULSE_TZ", "Asia/Shanghai")
+        facet_sql, facet_args, _ = build_facet_clause(
+            category, group, tag, q, next_arg_idx=4
+        )
+        sql = build_daily_sql(facet_sql)
+        async with repo.pool.acquire() as c:
+            db_rows = await c.fetch(sql, ws, we, tz, *facet_args)
+        days = [daily_row_to_point(dict(r)) for r in db_rows]
+        return {
+            "window": window,
+            "window_start_ts": ws,
+            "window_end_ts": we,
+            "tz": tz,
+            "days": days,
+        }
+
     # ---- insights: report markdown ----
     @app.get("/api/insights/report")
     async def insights_report(
@@ -766,10 +817,12 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
         from backend.insights_sql import (
             WINDOW_SEC,
             aggregate_summary,
+            build_daily_sql,
             build_facet_clause,
             build_heatmap_sql,
             build_top_users_sql,
             build_utilization_sql,
+            daily_row_to_point,
             heatmap_row_to_cell,
             render_report_markdown,
             row_to_utilization,
@@ -791,6 +844,9 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
         t_facet_sql, t_facet_args, _ = build_facet_clause(
             category, group, tag, q, next_arg_idx=3
         )
+        d_facet_sql, d_facet_args, _ = build_facet_clause(
+            category, group, tag, q, next_arg_idx=4
+        )
 
         async with repo.pool.acquire() as c:
             util_rows = await c.fetch(build_utilization_sql(u_facet_sql), ws, we, *u_facet_args)
@@ -798,12 +854,16 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
                 build_heatmap_sql(h_facet_sql), ws, we, tz, *h_facet_args
             )
             top_user_rows = await c.fetch(build_top_users_sql(t_facet_sql), ws, we, *t_facet_args)
+            daily_rows = await c.fetch(
+                build_daily_sql(d_facet_sql), ws, we, tz, *d_facet_args
+            )
 
         rows_dicts = [dict(r) for r in util_rows]
         api_rows = [row_to_utilization(r, WINDOW_SEC[window]) for r in rows_dicts]
         summary_obj = aggregate_summary(rows_dicts, WINDOW_SEC[window])
         cells = [heatmap_row_to_cell(dict(r)) for r in heat_rows]
         top_users = [dict(r) for r in top_user_rows]
+        daily_points = [daily_row_to_point(dict(r)) for r in daily_rows]
 
         md = render_report_markdown(
             window=window,
@@ -814,6 +874,7 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
             heatmap_cells=cells,
             top_users=top_users,
             tz=tz,
+            daily=daily_points,
         )
         return {
             "window": window,

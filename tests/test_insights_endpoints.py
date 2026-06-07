@@ -223,3 +223,57 @@ async def test_invalid_window_returns_422(app_client, pg_repo):
     client, _ = app_client
     r = await client.get("/api/insights/utilization", params={"window": "90d"})
     assert r.status_code == 422
+
+
+async def test_utilization_returns_top_users(app_client, pg_repo):
+    client, _ = app_client
+    now = int(time.time())
+    h1 = await _add_host(pg_repo, ssh_target="root@8.8.8.8", hostname="x1")
+    h2 = await _add_host(pg_repo, ssh_target="root@9.9.9.9", hostname="x2")
+    # alice 跨两台、累计时长更长
+    await _insert_sessions(
+        pg_repo,
+        h1,
+        [{"user": "alice", "login_ts": now - 7200, "logout_ts": now - 3600}],
+    )
+    await _insert_sessions(
+        pg_repo,
+        h2,
+        [
+            {"user": "alice", "login_ts": now - 1800, "logout_ts": None},
+            {"user": "bob", "login_ts": now - 60, "logout_ts": None},
+        ],
+    )
+    r = await client.get("/api/insights/utilization", params={"window": "7d"})
+    j = r.json()
+    assert "top_users" in j
+    tus = j["top_users"]
+    assert len(tus) >= 1
+    assert tus[0]["user"] == "alice"
+    assert tus[0]["host_count"] == 2
+    assert tus[0]["session_sec"] > 0
+
+
+async def test_daily_basic(app_client, pg_repo):
+    client, _ = app_client
+    now = int(time.time())
+    h = await _add_host(pg_repo, ssh_target="root@192.0.2.13", hostname="d1")
+    # 塞 7 天每天一条 BUSY
+    samples = [(now - 86400 * d, "BUSY") for d in range(1, 6)]
+    await _insert_samples(pg_repo, h, samples)
+    r = await client.get("/api/insights/daily", params={"window": "7d"})
+    assert r.status_code == 200
+    j = r.json()
+    assert j["window"] == "7d"
+    assert "tz" in j
+    assert isinstance(j["days"], list)
+    assert len(j["days"]) >= 1
+    for p in j["days"]:
+        assert isinstance(p["date"], str) and len(p["date"]) == 10  # YYYY-MM-DD
+        assert (p["busy_pct"] is None) or (0.0 <= p["busy_pct"] <= 100.0)
+
+
+async def test_daily_invalid_window(app_client, pg_repo):
+    client, _ = app_client
+    r = await client.get("/api/insights/daily", params={"window": "bogus"})
+    assert r.status_code == 422

@@ -8,10 +8,12 @@ from backend.insights_sql import (
     HEAT_BLOCKS,
     WINDOW_SEC,
     aggregate_summary,
+    build_daily_sql,
     build_facet_clause,
     build_heatmap_sql,
     build_top_users_sql,
     build_utilization_sql,
+    daily_row_to_point,
     heatmap_row_to_cell,
     render_report_markdown,
     row_to_utilization,
@@ -173,6 +175,52 @@ def test_heatmap_row_to_cell():
     assert cell0["occupancy_pct"] is None
 
 
+def test_daily_sql_uses_tz_param():
+    sql = build_daily_sql(facet_sql="")
+    assert "AT TIME ZONE $3" in sql
+    assert "date_local" in sql
+    assert "$1" in sql and "$2" in sql
+    assert "GROUP BY date_local" in sql
+
+
+def test_daily_row_to_point_typical():
+    pt = daily_row_to_point(
+        {
+            "date_local": "2026-06-07",
+            "busy_n": 20,
+            "occ_n": 30,
+            "idle_r_n": 10,
+            "free_n": 30,
+            "online_n": 90,
+            "total_n": 100,
+        }
+    )
+    assert pt["date"] == "2026-06-07"
+    assert pt["busy_pct"] == round(20 * 100 / 90, 1)
+    assert pt["occupancy_pct"] == round(50 * 100 / 90, 1)
+    assert pt["waste_pct"] == round(40 * 100 / 90, 1)
+    assert pt["online_pct"] == 90.0
+    assert pt["sample_count"] == 100
+
+
+def test_daily_row_to_point_zero_online():
+    pt = daily_row_to_point(
+        {
+            "date_local": "2026-06-08",
+            "busy_n": 0,
+            "occ_n": 0,
+            "idle_r_n": 0,
+            "free_n": 0,
+            "online_n": 0,
+            "total_n": 5,
+        }
+    )
+    assert pt["busy_pct"] is None
+    assert pt["occupancy_pct"] is None
+    assert pt["waste_pct"] is None
+    assert pt["online_pct"] == 0.0
+
+
 def test_top_users_sql_has_limit_5():
     sql = build_top_users_sql(facet_sql="")
     assert "LIMIT 5" in sql
@@ -249,6 +297,44 @@ def test_render_report_markdown_sections():
         HEAT_BLOCKS[0],
     ):
         assert must_have in md, f"missing {must_have!r}"
+
+
+def test_render_report_markdown_with_daily_trend():
+    daily = [
+        {"date": "2026-06-01", "occupancy_pct": 30.0, "busy_pct": 10, "waste_pct": 20, "online_pct": 95, "sample_count": 100},
+        {"date": "2026-06-02", "occupancy_pct": 50.0, "busy_pct": 20, "waste_pct": 30, "online_pct": 95, "sample_count": 100},
+        {"date": "2026-06-03", "occupancy_pct": 60.0, "busy_pct": 25, "waste_pct": 35, "online_pct": 95, "sample_count": 100},
+    ]
+    md = render_report_markdown(
+        window="7d",
+        window_start_ts=0,
+        window_end_ts=86400,
+        summary={
+            "host_count": 1,
+            "busy_pct": 18.3,
+            "occupancy_pct": 46.7,
+            "waste_pct": 28.3,
+            "online_pct": 95.0,
+        },
+        rows=[
+            {
+                "host_id": 1, "hostname": "h1", "category": None, "group": None, "tags": [],
+                "busy_pct": 18.3, "occupancy_pct": 46.7, "waste_pct": 28.3, "online_pct": 95.0,
+                "users_uniq": 1, "reboots": 0, "top_user": "alice", "top_user_session_sec": 60,
+            }
+        ],
+        heatmap_cells=[],
+        top_users=[],
+        tz="UTC",
+        daily=daily,
+    )
+    assert "## 趋势" in md
+    # 起止占用率
+    assert "30.0%" in md and "60.0%" in md
+    # 峰值日期
+    assert "2026-06-03" in md
+    # 变化标注 +30.0pp
+    assert "+30.0pp" in md
 
 
 def test_render_report_markdown_empty_rows():

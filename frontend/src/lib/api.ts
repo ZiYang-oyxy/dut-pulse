@@ -2,6 +2,7 @@ import type {
   FacetsResponse,
   HostDetail,
   HostListResponse,
+  InsightsDailyResponse,
   InsightsHeatmapResponse,
   InsightsParams,
   InsightsReportResponse,
@@ -112,4 +113,10 @@ export function getInsightsReport(
   p: InsightsParams = {},
 ): Promise<InsightsReportResponse> {
   return request<InsightsReportResponse>("/api/insights/report" + insightsQuery(p));
+}
+
+export function getInsightsDaily(
+  p: InsightsParams = {},
+): Promise<InsightsDailyResponse> {
+  return request<InsightsDailyResponse>("/api/insights/daily" + insightsQuery(p));
 }

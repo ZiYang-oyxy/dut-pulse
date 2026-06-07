@@ -24,25 +24,25 @@ const CARDS: Array<{
   },
   {
     key: "busy_pct",
-    label: "BUSY",
+    label: "占用",
     color: "var(--state-busy, #ef4444)",
     hint: "占用率(在线时长口径)",
   },
   {
     key: "occupancy_pct",
-    label: "OCCUPANCY",
+    label: "占用率",
     color: "var(--state-occupied, #f59e0b)",
-    hint: "BUSY + OCCUPIED",
+    hint: "占用 + 在用",
   },
   {
     key: "waste_pct",
-    label: "WASTE",
+    label: "闲置浪费",
     color: "var(--state-idle-r, #6366f1)",
-    hint: "OCCUPIED + IDLE_R(占而不用)",
+    hint: "在用 + 空跑(占而不用)",
   },
   {
     key: "online_pct",
-    label: "ONLINE",
+    label: "在线",
     color: "var(--state-free, #10b981)",
     hint: "数据质量:在线样本占比",
   },
@@ -70,7 +70,7 @@ export function InsightsSummary({ summary, loading }: Props) {
             title={c.hint}
           >
             <div
-              className="text-[11px] uppercase tracking-wide font-semibold"
+              className="text-xs font-semibold"
               style={{ color: c.color }}
             >
               {c.label}

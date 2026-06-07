@@ -195,12 +195,36 @@ export interface InsightsRow {
   top_user_session_sec: number;
 }
 
+export interface InsightsTopUser {
+  user: string;
+  session_sec: number;
+  host_count: number;
+}
+
 export interface InsightsUtilizationResponse {
   window: Window;
   window_start_ts: number;
   window_end_ts: number;
   summary: InsightsSummary;
   rows: InsightsRow[];
+  top_users: InsightsTopUser[];
+}
+
+export interface InsightsDailyPoint {
+  date: string; // YYYY-MM-DD (本地时区)
+  busy_pct: number | null;
+  occupancy_pct: number | null;
+  waste_pct: number | null;
+  online_pct: number | null;
+  sample_count: number;
+}
+
+export interface InsightsDailyResponse {
+  window: Window;
+  window_start_ts: number;
+  window_end_ts: number;
+  tz: string;
+  days: InsightsDailyPoint[];
 }
 
 export interface InsightsHeatmapCell {

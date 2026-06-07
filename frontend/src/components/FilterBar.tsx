@@ -30,6 +30,8 @@ interface Props {
   hideState?: boolean;
   /** 隐藏右侧"刷新"按钮 + RefreshIndicator(Insights 当前不需要) */
   hideRefresh?: boolean;
+  /** 隐藏时间窗切换条(Insights 整合页里每个图自带固定窗口) */
+  hideWindow?: boolean;
   /** URL 缺省 window 时使用此值(默认 24h) */
   defaultWindow?: Window;
 }
@@ -158,6 +160,7 @@ export function FilterBar({
   tagOptions,
   hideState = false,
   hideRefresh = false,
+  hideWindow = false,
   defaultWindow = "24h",
 }: Props) {
   const [sp, setSp] = useSearchParams();
@@ -235,6 +238,7 @@ export function FilterBar({
           />
         )}
 
+        {!hideWindow && (
         <div
           data-testid="window-bar"
           role="group"
@@ -262,6 +266,7 @@ export function FilterBar({
             );
           })}
         </div>
+        )}
 
         {!hideRefresh && (
         <div className="ml-3 pl-3 border-l border-border flex items-center gap-2">

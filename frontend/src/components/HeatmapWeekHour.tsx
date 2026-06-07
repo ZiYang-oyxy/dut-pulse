@@ -34,7 +34,7 @@ export function HeatmapWeekHour({ cells, tz, loading }: Props) {
       className="bg-surface border border-border rounded-md p-3 sm:p-4"
     >
       <div className="flex items-baseline justify-between mb-2 sm:mb-3">
-        <h3 className="text-sm font-semibold">时段热力(全池 occupancy%)</h3>
+        <h3 className="text-sm font-semibold">时段热力(全池占用率)</h3>
         <span className="text-[11px] text-fg-muted">时区 {tz}</span>
       </div>
 
@@ -42,14 +42,13 @@ export function HeatmapWeekHour({ cells, tz, loading }: Props) {
         <div className="text-fg-muted text-sm py-8 text-center">加载中…</div>
       ) : (
         <div className="overflow-x-auto">
-          <div className="inline-grid gap-[2px]" style={{ gridTemplateColumns: "auto repeat(24, minmax(14px, 1fr))" }}>
+          <div className="grid gap-[2px] w-full" style={{ gridTemplateColumns: "auto repeat(24, minmax(0, 1fr))" }}>
             {/* header row */}
             <div />
             {Array.from({ length: 24 }, (_, h) => (
               <div
                 key={`hh-${h}`}
                 className="text-[10px] text-fg-muted text-center tabular-nums"
-                style={{ minWidth: 14 }}
               >
                 {h % 2 === 0 ? h.toString().padStart(2, "0") : ""}
               </div>
@@ -122,7 +121,7 @@ function Row({ dow, grid, onHover, onLeave }: RowProps) {
             key={`c-${dow}-${h}`}
             data-testid={`cell-${dow}-${h}`}
             className="rounded-sm"
-            style={{ background: bg, height: 22, minWidth: 14 }}
+            style={{ background: bg, height: 28 }}
             title={titleStr}
             onMouseEnter={() => onHover(h)}
             onMouseLeave={onLeave}

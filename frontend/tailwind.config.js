@@ -34,7 +34,7 @@ export default {
       },
       fontFamily: {
         sans: ["Geist", "Inter", "system-ui", "sans-serif"],
-        mono: ["JetBrains Mono", "Berkeley Mono", "ui-monospace", "monospace"],
+        mono: ["Geist", "Inter", "system-ui", "sans-serif"],
       },
       fontSize: {
         xs: ["11px", { lineHeight: "1.45" }],

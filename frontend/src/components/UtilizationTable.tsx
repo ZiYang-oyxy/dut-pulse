@@ -23,12 +23,12 @@ function fmtPct(v: number | null): string {
 
 const COLS: ColDef[] = [
   { key: "hostname", label: "主机", numeric: false },
-  { key: "busy_pct", label: "BUSY", numeric: true, fmt: (r) => fmtPct(r.busy_pct) },
-  { key: "occupancy_pct", label: "OCC", numeric: true, fmt: (r) => fmtPct(r.occupancy_pct) },
-  { key: "waste_pct", label: "WASTE", numeric: true, fmt: (r) => fmtPct(r.waste_pct) },
-  { key: "online_pct", label: "ONLINE", numeric: true, fmt: (r) => fmtPct(r.online_pct) },
-  { key: "users_uniq", label: "USERS", numeric: true, fmt: (r) => String(r.users_uniq) },
-  { key: "reboots", label: "RB", numeric: true, fmt: (r) => String(r.reboots) },
+  { key: "busy_pct", label: "占用", numeric: true, fmt: (r) => fmtPct(r.busy_pct) },
+  { key: "occupancy_pct", label: "占用率", numeric: true, fmt: (r) => fmtPct(r.occupancy_pct) },
+  { key: "waste_pct", label: "浪费", numeric: true, fmt: (r) => fmtPct(r.waste_pct) },
+  { key: "online_pct", label: "在线", numeric: true, fmt: (r) => fmtPct(r.online_pct) },
+  { key: "users_uniq", label: "用户数", numeric: true, fmt: (r) => String(r.users_uniq) },
+  { key: "reboots", label: "重启", numeric: true, fmt: (r) => String(r.reboots) },
 ];
 
 function compare(
@@ -75,7 +75,7 @@ export function UtilizationTable({ rows, loading, initialSort }: Props) {
       data-testid="utilization-table"
       className="bg-surface border border-border rounded-md overflow-hidden"
     >
-      <div className="flex items-baseline justify-between px-3 sm:px-4 py-2 border-b border-border">
+      <div className="flex items-baseline justify-between p-3 sm:p-4 border-b border-border">
         <h3 className="text-sm font-semibold">利用率排行</h3>
         <span className="text-[11px] text-fg-muted">
           {loading ? "加载中…" : `共 ${rows.length} 台`}
@@ -110,7 +110,7 @@ export function UtilizationTable({ rows, loading, initialSort }: Props) {
                   </th>
                 );
               })}
-              <th className="px-2 py-1.5 text-left">TOP USER</th>
+              <th className="px-2 py-1.5 text-left">主要用户</th>
             </tr>
           </thead>
           <tbody>

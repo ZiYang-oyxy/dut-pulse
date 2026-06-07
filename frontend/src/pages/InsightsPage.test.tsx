@@ -27,6 +27,10 @@ const UTIL = {
     waste_pct: 4.0,
     online_pct: 90.0,
   },
+  top_users: [
+    { user: "alice", session_sec: 7200, host_count: 2 },
+    { user: "bob", session_sec: 3600, host_count: 1 },
+  ],
   rows: [
     {
       host_id: 1,
@@ -72,33 +76,95 @@ const HEAT = {
   ],
 };
 
+const DAILY = {
+  window: "30d",
+  window_start_ts: 0,
+  window_end_ts: 86400,
+  tz: "Asia/Shanghai",
+  days: [
+    {
+      date: "2026-06-01",
+      busy_pct: 20,
+      occupancy_pct: 50,
+      waste_pct: 30,
+      online_pct: 95,
+      sample_count: 100,
+    },
+    {
+      date: "2026-06-02",
+      busy_pct: 25,
+      occupancy_pct: 60,
+      waste_pct: 35,
+      online_pct: 90,
+      sample_count: 100,
+    },
+  ],
+};
+
 beforeEach(() => {
   server.use(
     http.get("/api/summary", () => HttpResponse.json(SUMMARY)),
     http.get("/api/facets", () => HttpResponse.json(FACETS)),
     http.get("/api/insights/utilization", () => HttpResponse.json(UTIL)),
     http.get("/api/insights/heatmap", () => HttpResponse.json(HEAT)),
+    http.get("/api/insights/daily", () => HttpResponse.json(DAILY)),
   );
 });
 
-test("renders summary, heatmap, table and FilterBar", async () => {
+test("整合页同时渲染 5 个 section 与所有视图", async () => {
   renderWithProviders(<App />, { route: "/insights" });
   await waitFor(() => {
     expect(screen.getByTestId("page-insights")).toBeInTheDocument();
     expect(screen.getByTestId("filter-bar")).toBeInTheDocument();
+    // 5 个 section 锚
+    expect(screen.getByTestId("section-overview")).toBeInTheDocument();
+    expect(screen.getByTestId("section-rhythm")).toBeInTheDocument();
+    expect(screen.getByTestId("section-long-term")).toBeInTheDocument();
+    expect(screen.getByTestId("section-users")).toBeInTheDocument();
+    expect(screen.getByTestId("section-ranking")).toBeInTheDocument();
+    // 每个 section 内的组件都活
     expect(screen.getByTestId("insights-summary")).toBeInTheDocument();
+    expect(screen.getByTestId("state-distribution-bar")).toBeInTheDocument();
     expect(screen.getByTestId("heatmap-week-hour")).toBeInTheDocument();
+    expect(screen.getByTestId("trend-line-chart")).toBeInTheDocument();
+    expect(screen.getByTestId("calendar-heatmap")).toBeInTheDocument();
+    expect(screen.getByTestId("top-users-list")).toBeInTheDocument();
     expect(screen.getByTestId("utilization-table")).toBeInTheDocument();
     expect(screen.getByTestId("row-1")).toHaveTextContent("alpha");
-    expect(screen.getByTestId("row-2")).toHaveTextContent("beta");
   });
-  // state 多选不应出现在 Insights
+  // FilterBar 不再展示窗口切换 + state + refresh
+  expect(screen.queryByTestId("window-bar")).not.toBeInTheDocument();
   expect(screen.queryByTestId("filter-state")).not.toBeInTheDocument();
-  // refresh 按钮也隐藏
   expect(screen.queryByTestId("refresh-button")).not.toBeInTheDocument();
 });
 
-test("clicking column header toggles sort direction", async () => {
+test("utilization 用 7d、daily 用 30d 两套窗口分别请求", async () => {
+  let utilWindow = "";
+  let dailyWindow = "";
+  let heatWindow = "";
+  server.use(
+    http.get("/api/insights/utilization", ({ request }) => {
+      utilWindow = new URL(request.url).searchParams.get("window") ?? "";
+      return HttpResponse.json(UTIL);
+    }),
+    http.get("/api/insights/daily", ({ request }) => {
+      dailyWindow = new URL(request.url).searchParams.get("window") ?? "";
+      return HttpResponse.json(DAILY);
+    }),
+    http.get("/api/insights/heatmap", ({ request }) => {
+      heatWindow = new URL(request.url).searchParams.get("window") ?? "";
+      return HttpResponse.json(HEAT);
+    }),
+  );
+  renderWithProviders(<App />, { route: "/insights" });
+  await waitFor(() => {
+    expect(utilWindow).toBe("7d");
+    expect(heatWindow).toBe("7d");
+    expect(dailyWindow).toBe("30d");
+  });
+});
+
+test("点击列表表头按 busy_pct 反向排序", async () => {
   renderWithProviders(<App />, { route: "/insights" });
   await screen.findByTestId("row-1");
   await userEvent.click(screen.getByTestId("col-busy_pct"));
@@ -108,7 +174,7 @@ test("clicking column header toggles sort direction", async () => {
   });
 });
 
-test("opens report drawer and shows markdown", async () => {
+test("打开周报抽屉显示 markdown", async () => {
   server.use(
     http.get("/api/insights/report", () =>
       HttpResponse.json({
@@ -128,29 +194,26 @@ test("opens report drawer and shows markdown", async () => {
   });
 });
 
-test("window switch updates URL and refetches", async () => {
-  let lastWindow = "";
+test("filter 多选 category 串到三套接口", async () => {
+  const seenCategories: Record<string, string[]> = {};
   server.use(
     http.get("/api/insights/utilization", ({ request }) => {
-      lastWindow = new URL(request.url).searchParams.get("window") ?? "";
-      return HttpResponse.json({ ...UTIL, window: lastWindow as "7d" });
-    }),
-  );
-  renderWithProviders(<App />, { route: "/insights" });
-  await screen.findByTestId("row-1");
-  // FilterBar 的 window-30d 按钮
-  await userEvent.click(screen.getByTestId("window-30d"));
-  await waitFor(() => expect(lastWindow).toBe("30d"));
-});
-
-test("filter passes category param to insights endpoint (multi-select)", async () => {
-  let lastCategories: string[] = [];
-  server.use(
-    http.get("/api/insights/utilization", ({ request }) => {
-      lastCategories = new URL(request.url).searchParams.getAll("category");
+      seenCategories.util = new URL(request.url).searchParams.getAll("category");
       return HttpResponse.json(UTIL);
+    }),
+    http.get("/api/insights/heatmap", ({ request }) => {
+      seenCategories.heat = new URL(request.url).searchParams.getAll("category");
+      return HttpResponse.json(HEAT);
+    }),
+    http.get("/api/insights/daily", ({ request }) => {
+      seenCategories.daily = new URL(request.url).searchParams.getAll("category");
+      return HttpResponse.json(DAILY);
     }),
   );
   renderWithProviders(<App />, { route: "/insights?category=prod&category=dev" });
-  await waitFor(() => expect(lastCategories).toEqual(["prod", "dev"]));
+  await waitFor(() => {
+    expect(seenCategories.util).toEqual(["prod", "dev"]);
+    expect(seenCategories.heat).toEqual(["prod", "dev"]);
+    expect(seenCategories.daily).toEqual(["prod", "dev"]);
+  });
 });

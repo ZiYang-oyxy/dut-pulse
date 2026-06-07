@@ -306,6 +306,60 @@ def heatmap_row_to_cell(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def build_daily_sql(facet_sql: str) -> str:
+    """按本地时区切日聚合 — 喂趋势折线 / 日历热力图。
+
+    占位约定:
+      $1 = window_start
+      $2 = window_end
+      $3 = tz string
+      $4..$N = facet args
+    """
+    return f"""
+SELECT
+  TO_CHAR(TO_TIMESTAMP(s.ts) AT TIME ZONE $3, 'YYYY-MM-DD')                  AS date_local,
+  COUNT(*) FILTER (WHERE s.state = 'BUSY')                                    AS busy_n,
+  COUNT(*) FILTER (WHERE s.state = 'OCCUPIED')                                AS occ_n,
+  COUNT(*) FILTER (WHERE s.state = 'IDLE_R')                                  AS idle_r_n,
+  COUNT(*) FILTER (WHERE s.state = 'FREE')                                    AS free_n,
+  COUNT(*) FILTER (WHERE s.state IN ('BUSY','OCCUPIED','IDLE_R','FREE'))      AS online_n,
+  COUNT(*)                                                                    AS total_n
+FROM samples s
+JOIN hosts h ON h.id = s.host_id
+WHERE h.enabled = TRUE
+  AND s.ts >= $1 AND s.ts < $2{facet_sql}
+GROUP BY date_local
+ORDER BY date_local
+"""
+
+
+def daily_row_to_point(row: dict[str, Any]) -> dict[str, Any]:
+    online_n = int(row.get("online_n") or 0)
+    total_n = int(row.get("total_n") or 0)
+    busy_n = int(row.get("busy_n") or 0)
+    occ_n = int(row.get("occ_n") or 0)
+    idle_r_n = int(row.get("idle_r_n") or 0)
+    if online_n > 0:
+        busy_pct: float | None = round(busy_n * 100.0 / online_n, 1)
+        occupancy_pct: float | None = round((busy_n + occ_n) * 100.0 / online_n, 1)
+        waste_pct: float | None = round((occ_n + idle_r_n) * 100.0 / online_n, 1)
+    else:
+        busy_pct = occupancy_pct = waste_pct = None
+    online_pct: float | None
+    if total_n > 0:
+        online_pct = round(online_n * 100.0 / total_n, 1)
+    else:
+        online_pct = 0.0
+    return {
+        "date": row["date_local"],
+        "busy_pct": busy_pct,
+        "occupancy_pct": occupancy_pct,
+        "waste_pct": waste_pct,
+        "online_pct": online_pct,
+        "sample_count": total_n,
+    }
+
+
 def build_top_users_sql(facet_sql: str) -> str:
     """周报第 6 节用:全池窗口内 user 累计 session 时长 + 跨主机数。
 
@@ -355,6 +409,7 @@ def render_report_markdown(
     heatmap_cells: list[dict[str, Any]],
     top_users: list[dict[str, Any]],
     tz: str,
+    daily: list[dict[str, Any]] | None = None,
 ) -> str:
     from datetime import UTC, datetime
 
@@ -376,11 +431,37 @@ def render_report_markdown(
     lines.append(f"- 主机数: **{summary.get('host_count', 0)}**")
     lines.append(f"- 在线率: **{_fmt_pct(summary.get('online_pct'))}**")
     lines.append(
-        f"- BUSY: **{_fmt_pct(summary.get('busy_pct'))}**  ·  "
-        f"OCCUPANCY: **{_fmt_pct(summary.get('occupancy_pct'))}**  ·  "
-        f"WASTE: **{_fmt_pct(summary.get('waste_pct'))}**"
+        f"- 占用: **{_fmt_pct(summary.get('busy_pct'))}**  ·  "
+        f"占用率: **{_fmt_pct(summary.get('occupancy_pct'))}**  ·  "
+        f"闲置浪费: **{_fmt_pct(summary.get('waste_pct'))}**"
     )
     lines.append("")
+
+    # Section 1.5: 趋势(若有 daily 数据)
+    if daily:
+        occ = [d["occupancy_pct"] for d in daily if d.get("occupancy_pct") is not None]
+        lines.append("## 趋势")
+        if occ:
+            avg = sum(occ) / len(occ)
+            peak = max(occ)
+            peak_day = next(d["date"] for d in daily if d.get("occupancy_pct") == peak)
+            first_v = daily[0].get("occupancy_pct")
+            last_v = daily[-1].get("occupancy_pct")
+            delta = (
+                None
+                if first_v is None or last_v is None
+                else last_v - first_v
+            )
+            lines.append(
+                f"- 起止: **{_fmt_pct(first_v)}** → **{_fmt_pct(last_v)}**  ·  "
+                f"变化: **{('+' if delta is not None and delta >= 0 else '') + (f'{delta:.1f}pp' if delta is not None else '—')}**"
+            )
+            lines.append(
+                f"- 区间均值: **{avg:.1f}%**  ·  峰值: **{peak:.1f}%** ({peak_day})"
+            )
+        else:
+            lines.append("(无日聚合数据)")
+        lines.append("")
 
     if not rows:
         lines.append("(窗口内没有可用主机)")
@@ -393,7 +474,7 @@ def render_report_markdown(
         reverse=True,
     )[:5]
     lines.append("## Top 5 最忙")
-    lines.append("| # | 主机 | BUSY | OCC | WASTE | 主要使用者 |")
+    lines.append("| # | 主机 | 占用 | 占用率 | 浪费 | 主要使用者 |")
     lines.append("| - | --- | ---: | ---: | ---: | --- |")
     for i, r in enumerate(busy_sorted, 1):
         lines.append(
@@ -416,7 +497,7 @@ def render_report_markdown(
     if not free_sorted:
         lines.append("(无)")
     else:
-        lines.append("| # | 主机 | BUSY | OCC | ONLINE |")
+        lines.append("| # | 主机 | 占用 | 占用率 | 在线 |")
         lines.append("| - | --- | ---: | ---: | ---: |")
         for i, r in enumerate(free_sorted, 1):
             lines.append(
@@ -436,7 +517,7 @@ def render_report_markdown(
     if not offline_top:
         lines.append("(全员 100% 在线)")
     else:
-        lines.append("| # | 主机 | ONLINE |")
+        lines.append("| # | 主机 | 在线 |")
         lines.append("| - | --- | ---: |")
         for i, r in enumerate(offline_top, 1):
             lines.append(f"| {i} | {r['hostname']} | {_fmt_pct(r['online_pct'])} |")
@@ -458,12 +539,12 @@ def render_report_markdown(
     lines.append("")
 
     # Section 6: 时段热力 ASCII 简版
-    lines.append("## 时段热力(occupancy%)")
+    lines.append("## 时段热力(占用率)")
     lines.append("```")
     grid: dict[tuple[int, int], float | None] = {}
     for c in heatmap_cells:
         grid[(c["dow"], c["hour"])] = c.get("occupancy_pct")
-    dow_names = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    dow_names = ["", "周一", "周二", "周三", "周四", "周五", "周六", "周日"]
     header = "       " + " ".join(f"{h:02d}" for h in range(0, 24, 2))
     lines.append(header)
     for dow in range(1, 8):
