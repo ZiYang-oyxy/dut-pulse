@@ -50,7 +50,15 @@ log "building frontend"
 # 5) systemd unit (placeholders __DUT_USER__ / __DUT_PULSE_DSN__ 渲染后安装;secret key 写入 root-only env file)
 log "installing systemd unit"
 need_sudo
-install_unit_if_changed "$REPO" || true  # 0=changed, 1=unchanged, 2=error
+set +e
+install_unit_if_changed "$REPO"
+unit_rc=$?
+set -e
+case "$unit_rc" in
+    0) log "unit installed (daemon-reload done)";;
+    1) log "unit unchanged";;
+    *) fail "render_unit / install_unit_if_changed failed";;
+esac
 sudo systemctl enable "$SERVICE_NAME"
 sudo systemctl restart "$SERVICE_NAME"
 
