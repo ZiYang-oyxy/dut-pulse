@@ -6,7 +6,7 @@ import json
 
 from cryptography.fernet import Fernet
 
-from backend.cli import cmd_delete_credential, cmd_set_credential, cmd_show_credential
+from backend.cli import build_parser, cmd_delete_credential, cmd_set_credential, cmd_show_credential
 from backend.credentials import decrypt_secret
 from backend.models import HostIn
 
@@ -15,11 +15,22 @@ def _args(**overrides: object) -> argparse.Namespace:
     values: dict[str, object] = {
         "dsn": None,
         "host": "root@192.0.2.6",
-        "username": "root",
+        "user": "root",
         "password_stdin": False,
     }
     values.update(overrides)
     return argparse.Namespace(**values)
+
+
+def test_set_credential_parser_accepts_documented_user_flag() -> None:
+    args = build_parser().parse_args(
+        ["set-credential", "root@h", "--user", "root", "--password-stdin"]
+    )
+
+    assert args.host == "root@h"
+    assert args.user == "root"
+    assert args.password_stdin is True
+    assert not hasattr(args, "username")
 
 
 async def test_set_credential_reads_password_from_stdin_and_prints_safe_metadata(

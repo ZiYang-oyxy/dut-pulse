@@ -10,7 +10,7 @@ Usage:
                                   [--set-tags a,b,c] [--add-tag X]
                                   [--remove-tag Y] [--dsn DSN]
   python -m backend.cli list-hosts [--dsn DSN]
-  python -m backend.cli set-credential HOST --username USER --password-stdin [--dsn DSN]
+  python -m backend.cli set-credential HOST --user USER --password-stdin [--dsn DSN]
   python -m backend.cli show-credential HOST [--dsn DSN]
   python -m backend.cli delete-credential HOST [--dsn DSN]
   python -m backend.cli dashboard [--dsn DSN] [--category C] [--group G] [--tag X]
@@ -220,7 +220,7 @@ def cmd_set_credential(args: argparse.Namespace) -> int:
         credential = await repo.upsert_host_credential(
             host.id,
             auth_type="password",
-            username=args.username,
+            username=args.user,
             secret_enc=secret_enc,
         )
         return _credential_public(credential)
@@ -866,7 +866,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="set encrypted SSH password fallback credential for a host",
     )
     sp.add_argument("host", help="host id (number) or ssh_target")
-    sp.add_argument("--username", required=True)
+    sp.add_argument("--user", required=True)
     sp.add_argument("--password-stdin", action="store_true", help="read password from stdin")
     sp.set_defaults(func=cmd_set_credential)
 
