@@ -8,6 +8,7 @@
 #       full     — 全做(原行为)
 #   SKIP_PIP=1     强制跳过 pip install
 #   SKIP_FRONTEND=1 强制跳过前端构建
+#   DUT_PULSE_SECRET_KEY=... 渲染进 systemd Environment(未设则为空)
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -39,7 +40,7 @@ log "upgrade scope=$SCOPE pip=$do_pip frontend=$do_frontend"
 [[ -f "$UNIT_PATH" ]] || fail "$UNIT_PATH not found — run scripts/install.sh first"
 [[ -d .venv ]]        || fail ".venv missing — run scripts/install.sh first"
 
-# 1) systemd unit —— 变更则就地重装(install.sh 不必重跑;支持 PG/Sqlite 切换)
+# 1) systemd unit —— 变更则就地重装(install.sh 不必重跑;支持 PG/secret key 切换)
 need_sudo
 set +e
 install_unit_if_changed "$REPO"
