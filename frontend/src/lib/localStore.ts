@@ -194,12 +194,9 @@ export function removeTag(name: string) {
   }
 
   const filters = loadFilters();
-  const nextFilters = filters
-    ? { ...filters, localTags: filters.localTags.filter((item) => item !== tag) }
-    : null;
-  const filtersChanged = Boolean(
-    filters && nextFilters.localTags.length !== filters.localTags.length,
-  );
+  const nextLocalTags = filters?.localTags.filter((item) => item !== tag) ?? [];
+  const filtersChanged = Boolean(filters && nextLocalTags.length !== filters.localTags.length);
+  const nextFilters = filters ? { ...filters, localTags: nextLocalTags } : null;
 
   if (!catalogChanged && !hostTagsChanged && !filtersChanged) return;
 
