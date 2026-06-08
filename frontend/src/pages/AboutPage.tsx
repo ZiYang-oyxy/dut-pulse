@@ -42,7 +42,7 @@ export default function AboutPage() {
         <h1 className="text-2xl font-semibold">状态说明与判定逻辑</h1>
         <p className="text-fg-muted mt-2 max-w-2xl">
           本工具只判断<span className="text-fg font-semibold">机器在不在被使用</span>,不识别“谁”在用。
-          每台 DUT 按“<span className="text-fg font-semibold">是否在用 × 负载高低</span>”归入下面 5 个状态之一,另叠加「沉寂」标记。
+          每台 DUT 按“<span className="text-fg font-semibold">登录 / 可达 / 是否在用 × 负载高低</span>”归入下面 6 个状态之一,另叠加「沉寂」标记。
         </p>
       </div>
 

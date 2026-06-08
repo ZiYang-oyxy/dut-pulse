@@ -15,6 +15,7 @@ describe("AboutPage", () => {
   it("renders the page with legend, flow, formula and settings link", () => {
     setup();
     expect(screen.getByTestId("page-about")).toBeInTheDocument();
+    expect(screen.getByText(/6 个状态之一/)).toBeInTheDocument();
     expect(screen.getByTestId("about-legend")).toBeInTheDocument();
     expect(screen.getByTestId("about-logic")).toBeInTheDocument();
     expect(screen.getByTestId("state-decision-flow")).toBeInTheDocument();
@@ -26,7 +27,7 @@ describe("AboutPage", () => {
 
   it("renders all 6 legend rows", () => {
     setup();
-    ["BUSY", "OCCUPIED", "IDLE_R", "FREE", "UNREACH"].forEach((s) => {
+    ["BUSY", "OCCUPIED", "IDLE_R", "FREE", "UNREACH", "AUTHFAIL"].forEach((s) => {
       expect(screen.getByTestId(`about-legend-row-${s}`)).toBeInTheDocument();
     });
     expect(screen.getByTestId("about-legend-row-STALE")).toBeInTheDocument();
