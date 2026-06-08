@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import shlex
 import time
 import traceback
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from backend.credentials import CredentialKeyMissing, decrypt_secret, load_secret_key, redact_error
@@ -71,6 +73,29 @@ def _target_with_username(target: str, username: str) -> str:
     return f"{username}@{suffix}"
 
 
+def _password_fallback_command() -> tuple[str, str | None]:
+    public_key_path = Path.home() / ".ssh" / "id_rsa.pub"
+    try:
+        public_key = public_key_path.read_text().strip()
+    except FileNotFoundError:
+        return AGG_CMD, "public key install skipped: id_rsa.pub not found"
+    except OSError as e:
+        return AGG_CMD, f"public key install skipped: {type(e).__name__}"
+    if not public_key:
+        return AGG_CMD, "public key install skipped: empty public key"
+
+    quoted_key = shlex.quote(public_key)
+    install_cmd = (
+        "mkdir -p ~/.ssh; "
+        "chmod 700 ~/.ssh; "
+        "touch ~/.ssh/authorized_keys; "
+        f"grep -qxF -- {quoted_key} ~/.ssh/authorized_keys || "
+        f"printf '%s\\n' {quoted_key} >> ~/.ssh/authorized_keys; "
+        "chmod 600 ~/.ssh/authorized_keys"
+    )
+    return f"{install_cmd}; {AGG_CMD}", None
+
+
 async def _try_password_fallback(
     host: HostOut,
     executor: SshExecutor,
@@ -86,10 +111,11 @@ async def _try_password_fallback(
     try:
         password = decrypt_secret(credential.secret_enc, load_secret_key())
         fallback_target = _target_with_username(host.ssh_target, credential.username)
+        command, key_install_error = _password_fallback_command()
         r = await asyncio.wait_for(
             executor.run_with_password(
                 fallback_target,
-                AGG_CMD,
+                command,
                 password=password,
                 timeout=timeout,
                 jump_target=host.jump_target,
@@ -107,6 +133,8 @@ async def _try_password_fallback(
         return None
 
     await repo.mark_credential_used(host.id, now=now)
+    if key_install_error is not None:
+        await repo.mark_credential_error(host.id, redact_error(key_install_error), now=now)
     return r.stdout
 
 

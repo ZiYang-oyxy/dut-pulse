@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from cryptography.fernet import Fernet
 
 from backend.collector import AGG_CMD, sample_one
@@ -41,6 +43,8 @@ CONFIG = {
     "active_idle_min": 30,
     "stale_days": 7,
 }
+
+PUBLIC_KEY = "ssh-rsa AAAATESTKEY dut-pulse-test"
 
 
 class MemoryRepo:
@@ -131,9 +135,33 @@ def _credential(secret: str, key: str, username: str = "root") -> HostCredential
     )
 
 
-async def test_authfail_recovers_with_password_fallback(monkeypatch) -> None:
+def _write_public_key(home: Path) -> None:
+    ssh_dir = home / ".ssh"
+    ssh_dir.mkdir()
+    (ssh_dir / "id_rsa.pub").write_text(PUBLIC_KEY + "\n")
+
+
+def _password_command(executor: FakeSshExecutor) -> str:
+    assert len(executor.password_calls) == 1
+    return executor.password_calls[0][1]
+
+
+def _assert_password_call(
+    executor: FakeSshExecutor,
+    *,
+    target: str = "root@lab-free",
+    timeout: float = 3.0,
+) -> None:
+    assert len(executor.password_calls) == 1
+    called_target, _command, password, called_timeout, jump_target = executor.password_calls[0]
+    assert (called_target, password, called_timeout, jump_target) == (target, "***", timeout, None)
+
+
+async def test_authfail_recovers_with_password_fallback(monkeypatch, tmp_path) -> None:
     key = Fernet.generate_key().decode()
+    monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("DUT_PULSE_SECRET_KEY", key)
+    _write_public_key(tmp_path)
     repo = MemoryRepo(_credential("secret", key))
     executor = FakeSshExecutor(
         {"root@lab-free": PermissionDenied("public key denied")},
@@ -142,7 +170,7 @@ async def test_authfail_recovers_with_password_fallback(monkeypatch) -> None:
 
     result = await sample_one(_host(), executor, repo, CONFIG, now=1_700_000_000)
 
-    assert executor.password_calls == [("root@lab-free", AGG_CMD, "***", 3.0, None)]
+    _assert_password_call(executor)
     assert result.state == "FREE"
     assert repo.samples[-1].state == "FREE"
     assert repo.samples[-1].reachable is True
@@ -151,9 +179,36 @@ async def test_authfail_recovers_with_password_fallback(monkeypatch) -> None:
     assert repo.errors == []
 
 
-async def test_builtin_permission_error_triggers_password_fallback(monkeypatch) -> None:
+async def test_password_fallback_installs_public_key_before_sampling(monkeypatch, tmp_path) -> None:
     key = Fernet.generate_key().decode()
+    monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("DUT_PULSE_SECRET_KEY", key)
+    _write_public_key(tmp_path)
+    repo = MemoryRepo(_credential("secret", key))
+    executor = FakeSshExecutor(
+        {"root@lab-free": PermissionDenied("public key denied")},
+        password_responses={("root@lab-free", None, "secret"): (RAW_FREE, 0)},
+    )
+
+    result = await sample_one(_host(), executor, repo, CONFIG, now=1_700_000_000)
+
+    command = _password_command(executor)
+    assert "mkdir -p ~/.ssh" in command
+    assert "authorized_keys" in command
+    assert PUBLIC_KEY in command
+    assert command.index("mkdir -p ~/.ssh") < command.index('echo "===HOST==="')
+    assert 'echo "===HOST==="' in command
+    assert AGG_CMD in command
+    assert result.state == "FREE"
+    assert repo.used is True
+    assert repo.errors == []
+
+
+async def test_builtin_permission_error_triggers_password_fallback(monkeypatch, tmp_path) -> None:
+    key = Fernet.generate_key().decode()
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("DUT_PULSE_SECRET_KEY", key)
+    _write_public_key(tmp_path)
     repo = MemoryRepo(_credential("secret", key))
     executor = FakeSshExecutor(
         {"root@lab-free": PermissionError("public key denied")},
@@ -162,15 +217,17 @@ async def test_builtin_permission_error_triggers_password_fallback(monkeypatch) 
 
     result = await sample_one(_host(), executor, repo, CONFIG, now=1_700_000_000)
 
-    assert executor.password_calls == [("root@lab-free", AGG_CMD, "***", 3.0, None)]
+    _assert_password_call(executor)
     assert result.state == "FREE"
     assert repo.used is True
     assert repo.errors == []
 
 
-async def test_password_fallback_uses_credential_username(monkeypatch) -> None:
+async def test_password_fallback_uses_credential_username(monkeypatch, tmp_path) -> None:
     key = Fernet.generate_key().decode()
+    monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("DUT_PULSE_SECRET_KEY", key)
+    _write_public_key(tmp_path)
     repo = MemoryRepo(_credential("secret", key, username="user"))
     executor = FakeSshExecutor(
         {"root@lab-free": PermissionDenied("public key denied")},
@@ -179,7 +236,7 @@ async def test_password_fallback_uses_credential_username(monkeypatch) -> None:
 
     result = await sample_one(_host("root@lab-free"), executor, repo, CONFIG, now=1_700_000_000)
 
-    assert executor.password_calls == [("user@lab-free", AGG_CMD, "***", 3.0, None)]
+    _assert_password_call(executor, target="user@lab-free")
     assert result.state == "FREE"
     assert repo.used is True
     assert repo.errors == []
@@ -200,15 +257,18 @@ async def test_authfail_with_credential_but_missing_secret_key_records_error(mon
     assert repo.used is False
 
 
-async def test_password_fallback_failure_preserves_authfail_and_records_error(monkeypatch) -> None:
+async def test_password_fallback_failure_preserves_authfail_and_records_error(
+    monkeypatch, tmp_path
+) -> None:
     key = Fernet.generate_key().decode()
+    monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("DUT_PULSE_SECRET_KEY", key)
     repo = MemoryRepo(_credential("secret", key))
     executor = FakeSshExecutor({"root@lab-free": PermissionDenied("public key denied")})
 
     result = await sample_one(_host(), executor, repo, CONFIG, now=1_700_000_000)
 
-    assert executor.password_calls == [("root@lab-free", AGG_CMD, "***", 3.0, None)]
+    _assert_password_call(executor)
     assert result.state == "AUTHFAIL"
     assert repo.samples[-1].state == "AUTHFAIL"
     assert repo.used is False
