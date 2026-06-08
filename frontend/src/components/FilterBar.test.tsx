@@ -221,11 +221,54 @@ describe("FilterBar", () => {
     expect(loadFilters()?.localTags).toEqual([]);
   });
 
+  it("URL tag 参数不会渲染为 active tag chip", () => {
+    saveFilters({
+      window: "24h",
+      state: [],
+      category: [],
+      group: [],
+      localTags: [],
+    });
+
+    renderBar("/?tag=backend");
+
+    expect(screen.queryByTestId("active-tag")).toBeNull();
+    expect(screen.queryByTestId("active-filters")).toBeNull();
+  });
+
+  it("清空全部清除 URL chips 并清空 filters.localTags", () => {
+    addTag("调试中");
+    saveFilters({
+      window: "24h",
+      state: [],
+      category: ["GPU"],
+      group: [],
+      localTags: ["调试中"],
+    });
+
+    renderBar("/?category=GPU&q=foo");
+    expect(screen.getByTestId("active-filters")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("filter-clear"));
+
+    expect(loadFilters()?.localTags).toEqual([]);
+    expect(screen.queryByTestId("active-filters")).toBeNull();
+    expect(screen.getByTestId("loc-search").textContent).toBe("");
+  });
+
   it("ActiveFilterChips 显示中文 label", () => {
+    saveFilters({
+      window: "24h",
+      state: [],
+      category: [],
+      group: [],
+      localTags: ["调试中"],
+    });
+
     renderBar("/?category=GPU&group=ai&tag=cuda12&tag=v100&q=foo");
     expect(screen.getByTestId("active-category").textContent).toContain("类型");
     expect(screen.getByTestId("active-group").textContent).toContain("分组");
-    expect(screen.getByTestId("active-tag").textContent).toContain("标签");
+    expect(screen.getByTestId("active-tag").textContent).toContain("调试中");
     expect(screen.getByTestId("active-q").textContent).toContain("搜索");
   });
 

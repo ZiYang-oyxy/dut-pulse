@@ -115,9 +115,8 @@ function ActiveFilterChips({ cur, localTags, onClear, onClearAll }: ActiveChipsP
     items.push({ key: "category", label: "类型", value: cur.category.join(",") });
   if (cur.group && cur.group.length > 0)
     items.push({ key: "group", label: "分组", value: cur.group.join(",") });
-  const activeTags = localTags.length > 0 ? localTags : cur.tag;
-  if (activeTags && activeTags.length > 0)
-    items.push({ key: "tag", label: "标签", value: activeTags.join(",") });
+  if (localTags.length > 0)
+    items.push({ key: "tag", label: "标签", value: localTags.join(",") });
   if (cur.state && cur.state.length > 0)
     items.push({ key: "state", label: "状态", value: cur.state.map(stateLabel).join(",") });
   if (items.length === 0) return null;
