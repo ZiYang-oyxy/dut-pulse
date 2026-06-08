@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { hasAnyFilter, paramsFromSearch, searchFromParams } from "./filters";
+import { hasAnyFilter, mergeFromStore, paramsFromSearch, searchFromParams } from "./filters";
+import type { StoredFilters } from "./localStore";
+
+const baseStored: StoredFilters = {
+  window: "7d",
+  state: ["BUSY"],
+  category: ["GPU"],
+  group: [],
+  q: "foo",
+  localTags: ["调试中"],
+};
 
 describe("paramsFromSearch", () => {
   it("parses defaults", () => {
@@ -20,6 +30,41 @@ describe("paramsFromSearch", () => {
     expect(
       paramsFromSearch(new URLSearchParams("state=BUSY&state=FREE&state=NOPE")).state,
     ).toEqual(["BUSY", "FREE"]);
+  });
+
+  it("does not read localTags from URL params", () => {
+    const p = paramsFromSearch(new URLSearchParams("localTags=x&tag=backend"));
+    expect("localTags" in p).toBe(false);
+    expect(p.tag).toEqual(["backend"]);
+  });
+});
+
+describe("mergeFromStore", () => {
+  it("uses stored filters when URL has no known filter params", () => {
+    const merged = mergeFromStore(new URLSearchParams(), baseStored);
+
+    expect(merged.get("window")).toBe("7d");
+    expect(merged.getAll("state")).toEqual(["BUSY"]);
+    expect(merged.get("q")).toBe("foo");
+    expect(merged.getAll("category")).toEqual(["GPU"]);
+    expect(merged.has("localTags")).toBe(false);
+    expect(merged.has("tag")).toBe(false);
+  });
+
+  it("keeps URL values and fills missing fields from stored filters", () => {
+    const merged = mergeFromStore(new URLSearchParams("window=24h"), baseStored);
+
+    expect(merged.get("window")).toBe("24h");
+    expect(merged.getAll("state")).toEqual(["BUSY"]);
+    expect(merged.get("q")).toBe("foo");
+  });
+
+  it("returns an equivalent copy when stored filters are null", () => {
+    const input = new URLSearchParams("window=7d&state=BUSY");
+    const merged = mergeFromStore(input, null);
+
+    expect(merged).not.toBe(input);
+    expect(merged.toString()).toBe(input.toString());
   });
 });
 

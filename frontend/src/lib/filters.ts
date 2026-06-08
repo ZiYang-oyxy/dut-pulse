@@ -1,8 +1,10 @@
 import type { ListHostsParams, SortDir, SortKey, State, Window } from "../types";
+import type { StoredFilters } from "./localStore";
 
 const VALID_WINDOWS: Window[] = ["24h", "7d", "30d"];
 const VALID_STATES: State[] = ["BUSY", "OCCUPIED", "IDLE_R", "FREE", "UNREACH", "AUTHFAIL"];
 const VALID_SORTS: SortKey[] = ["hostname", "state", "min_idle_sec", "vacancy_rate"];
+const KNOWN_URL_KEYS = ["window", "state", "category", "group", "tag", "q", "sort"];
 
 function parseSort(raw: string | null): { sort?: SortKey; sortDir?: SortDir } {
   if (!raw) return {};
@@ -51,6 +53,34 @@ export function searchFromParams(p: ListHostsParams): URLSearchParams {
   if (p.sort) {
     out.set("sort", p.sortDir === "desc" ? `${p.sort}:desc` : p.sort);
   }
+  return out;
+}
+
+function urlHasAnyKnown(sp: URLSearchParams): boolean {
+  return KNOWN_URL_KEYS.some((key) => sp.has(key));
+}
+
+export function mergeFromStore(
+  sp: URLSearchParams,
+  stored: StoredFilters | null,
+): URLSearchParams {
+  if (!stored) return new URLSearchParams(sp);
+  if (!urlHasAnyKnown(sp)) {
+    return searchFromParams({ ...stored, tag: [] });
+  }
+
+  const out = new URLSearchParams(sp);
+  if (!out.has("window")) out.set("window", stored.window);
+  if (!out.has("q") && stored.q) out.set("q", stored.q);
+  if (!out.has("sort") && stored.sort) {
+    out.set("sort", stored.sortDir === "desc" ? `${stored.sort}:desc` : stored.sort);
+  }
+
+  for (const key of ["state", "category", "group"] as const) {
+    if (out.has(key)) continue;
+    for (const value of stored[key]) out.append(key, value);
+  }
+
   return out;
 }
 
