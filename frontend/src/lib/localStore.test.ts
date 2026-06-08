@@ -200,6 +200,66 @@ describe("localStore", () => {
     expect(warn).toHaveBeenCalled();
   });
 
+  test("returns fallbacks when the localStorage getter throws", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    Object.defineProperty(window, "localStorage", {
+      configurable: true,
+      get() {
+        throw new DOMException("blocked", "SecurityError");
+      },
+    });
+
+    expect(() => loadFilters()).not.toThrow();
+    expect(() => loadHostTags()).not.toThrow();
+    expect(() => loadTagCatalog()).not.toThrow();
+    expect(loadFilters()).toBeNull();
+    expect(loadHostTags()).toEqual({});
+    expect(loadTagCatalog()).toEqual([]);
+    expect(warn).toHaveBeenCalled();
+  });
+
+  test("warns without throwing or notifying when the localStorage getter throws on write", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    let count = 0;
+    const unsubscribe = subscribe(() => {
+      count += 1;
+    });
+    Object.defineProperty(window, "localStorage", {
+      configurable: true,
+      get() {
+        throw new DOMException("blocked", "SecurityError");
+      },
+    });
+
+    expect(() =>
+      saveFilters({
+        window: "7d",
+        state: [],
+        category: [],
+        group: [],
+        localTags: [],
+      }),
+    ).not.toThrow();
+
+    unsubscribe();
+    expect(count).toBe(0);
+    expect(warn).toHaveBeenCalled();
+  });
+
+  test("snapshot fallbacks stay stable when the localStorage getter throws", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    Object.defineProperty(window, "localStorage", {
+      configurable: true,
+      get() {
+        throw new DOMException("blocked", "SecurityError");
+      },
+    });
+
+    expect(getFiltersSnapshot()).toBe(getFiltersSnapshot());
+    expect(getHostTagsSnapshot()).toBe(getHostTagsSnapshot());
+    expect(getTagCatalogSnapshot()).toBe(getTagCatalogSnapshot());
+  });
+
   test("notifies subscribers for writes", () => {
     let count = 0;
     const unsubscribe = subscribe(() => {

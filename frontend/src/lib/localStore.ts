@@ -18,27 +18,44 @@ export interface StoredFilters {
 
 export type HostTags = Record<number, string[]>;
 
+const EMPTY_HOST_TAGS: HostTags = {};
+const EMPTY_TAG_CATALOG: string[] = [];
+
 let activeStorage: Storage | undefined;
 let filtersCache: StoredFilters | null | undefined;
 let hostTagsCache: HostTags | undefined;
 let catalogCache: string[] | undefined;
 
-function ensureStorageCurrent() {
-  if (activeStorage === window.localStorage) return;
-  activeStorage = window.localStorage;
+function clearCaches() {
   filtersCache = undefined;
   hostTagsCache = undefined;
   catalogCache = undefined;
+}
+
+function getStorage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch (error) {
+    activeStorage = undefined;
+    clearCaches();
+    warnStorage("failed to access localStorage", error);
+    return null;
+  }
+}
+
+function ensureStorageCurrent(storage: Storage) {
+  if (activeStorage === storage) return;
+  activeStorage = storage;
+  clearCaches();
 }
 
 function warnStorage(message: string, error: unknown) {
   console.warn(`[localStore] ${message}`, error);
 }
 
-function readJSON<T>(key: string, fallback: T): T {
-  ensureStorageCurrent();
+function readJSON<T>(storage: Storage, key: string, fallback: T): T {
   try {
-    const raw = window.localStorage.getItem(key);
+    const raw = storage.getItem(key);
     if (raw == null) return fallback;
     return JSON.parse(raw) as T;
   } catch (error) {
@@ -52,13 +69,17 @@ function dispatchStoreChanged() {
 }
 
 function writeJSON(key: string, value: unknown) {
-  ensureStorageCurrent();
+  const storage = getStorage();
+  if (!storage) return false;
+  ensureStorageCurrent(storage);
   try {
-    window.localStorage.setItem(key, JSON.stringify(value));
+    storage.setItem(key, JSON.stringify(value));
   } catch (error) {
     warnStorage(`failed to write ${key}`, error);
+    return false;
   }
   dispatchStoreChanged();
+  return true;
 }
 
 function normalizeTags(tags: string[]) {
@@ -69,14 +90,16 @@ function sortTags(tags: string[]) {
   return [...tags].sort((a, b) => a.localeCompare(b, "zh-u-co-stroke"));
 }
 
-function writeLocalStorage(key: string, value: unknown) {
-  window.localStorage.setItem(key, JSON.stringify(value));
+function writeLocalStorage(storage: Storage, key: string, value: unknown) {
+  storage.setItem(key, JSON.stringify(value));
 }
 
 export function loadFilters(): StoredFilters | null {
-  ensureStorageCurrent();
+  const storage = getStorage();
+  if (!storage) return null;
+  ensureStorageCurrent(storage);
   if (filtersCache === undefined) {
-    filtersCache = readJSON<StoredFilters | null>(K_FILTERS, null);
+    filtersCache = readJSON<StoredFilters | null>(storage, K_FILTERS, null);
   }
   return filtersCache;
 }
@@ -86,14 +109,17 @@ export function getFiltersSnapshot(): StoredFilters | null {
 }
 
 export function saveFilters(filters: StoredFilters) {
-  filtersCache = filters;
-  writeJSON(K_FILTERS, filters);
+  if (writeJSON(K_FILTERS, filters)) {
+    filtersCache = filters;
+  }
 }
 
 export function loadHostTags(): HostTags {
-  ensureStorageCurrent();
+  const storage = getStorage();
+  if (!storage) return EMPTY_HOST_TAGS;
+  ensureStorageCurrent(storage);
   if (hostTagsCache === undefined) {
-    hostTagsCache = readJSON<HostTags>(K_HOST_TAGS, {});
+    hostTagsCache = readJSON<HostTags>(storage, K_HOST_TAGS, EMPTY_HOST_TAGS);
   }
   return hostTagsCache;
 }
@@ -110,14 +136,17 @@ export function setHostTags(hostId: number, tags: string[]) {
   } else {
     delete hostTags[hostId];
   }
-  hostTagsCache = hostTags;
-  writeJSON(K_HOST_TAGS, hostTags);
+  if (writeJSON(K_HOST_TAGS, hostTags)) {
+    hostTagsCache = hostTags;
+  }
 }
 
 export function loadTagCatalog(): string[] {
-  ensureStorageCurrent();
+  const storage = getStorage();
+  if (!storage) return EMPTY_TAG_CATALOG;
+  ensureStorageCurrent(storage);
   if (catalogCache === undefined) {
-    catalogCache = readJSON<string[]>(K_CATALOG, []);
+    catalogCache = readJSON<string[]>(storage, K_CATALOG, EMPTY_TAG_CATALOG);
   }
   return catalogCache;
 }
@@ -127,8 +156,10 @@ export function getTagCatalogSnapshot(): string[] {
 }
 
 export function saveTagCatalog(tags: string[]) {
-  catalogCache = sortTags(normalizeTags(tags));
-  writeJSON(K_CATALOG, catalogCache);
+  const catalog = sortTags(normalizeTags(tags));
+  if (writeJSON(K_CATALOG, catalog)) {
+    catalogCache = catalog;
+  }
 }
 
 export function addTag(name: string) {
@@ -170,18 +201,23 @@ export function removeTag(name: string) {
 
   if (!catalogChanged && !hostTagsChanged && !filtersChanged) return;
 
-  catalogCache = nextCatalog;
-  hostTagsCache = nextHostTags;
-  filtersCache = nextFilters;
+  const storage = getStorage();
+  if (!storage) return;
+  ensureStorageCurrent(storage);
+
   try {
-    writeLocalStorage(K_CATALOG, nextCatalog);
-    writeLocalStorage(K_HOST_TAGS, nextHostTags);
+    writeLocalStorage(storage, K_CATALOG, nextCatalog);
+    writeLocalStorage(storage, K_HOST_TAGS, nextHostTags);
     if (nextFilters) {
-      writeLocalStorage(K_FILTERS, nextFilters);
+      writeLocalStorage(storage, K_FILTERS, nextFilters);
     }
   } catch (error) {
     warnStorage(`failed to remove tag ${tag}`, error);
+    return;
   }
+  catalogCache = nextCatalog;
+  hostTagsCache = nextHostTags;
+  filtersCache = nextFilters;
   dispatchStoreChanged();
 }
 
