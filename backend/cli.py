@@ -10,6 +10,9 @@ Usage:
                                   [--set-tags a,b,c] [--add-tag X]
                                   [--remove-tag Y] [--dsn DSN]
   python -m backend.cli list-hosts [--dsn DSN]
+  python -m backend.cli set-credential HOST --username USER --password-stdin [--dsn DSN]
+  python -m backend.cli show-credential HOST [--dsn DSN]
+  python -m backend.cli delete-credential HOST [--dsn DSN]
   python -m backend.cli dashboard [--dsn DSN] [--category C] [--group G] [--tag X]
                                   [--state S] [-q TEXT] [--sort KEY]
                                   [--no-color] [--no-heat] [--json]
@@ -29,7 +32,8 @@ import sys
 import time
 from typing import Any
 
-from backend.models import HostIn, HostPatch
+from backend.credentials import CredentialKeyMissing, encrypt_secret, load_secret_key
+from backend.models import HostCredential, HostCredentialPublic, HostIn, HostOut, HostPatch
 from backend.repo import Repo, make_repo
 from backend.repo.repo import PgRepo
 
@@ -177,6 +181,87 @@ def cmd_edit_host(args: argparse.Namespace) -> int:
 def cmd_list_hosts(args: argparse.Namespace) -> int:
     hosts = _run(_dsn(args), lambda repo: repo.list_hosts())
     print(json.dumps([h.model_dump() for h in hosts], indent=2, ensure_ascii=False))
+    return 0
+
+
+async def _locate_host(repo: Repo, locator: str) -> HostOut | None:
+    if locator.isdigit():
+        return await repo.get_host(int(locator))
+    return await repo.get_host_by_target(locator)
+
+
+def _credential_public(credential: HostCredential) -> dict[str, Any]:
+    return HostCredentialPublic(**credential.model_dump(exclude={"secret_enc"})).model_dump()
+
+
+def cmd_set_credential(args: argparse.Namespace) -> int:
+    if not args.password_stdin:
+        print("error: --password-stdin is required", file=sys.stderr)
+        return 2
+
+    password = sys.stdin.read().strip()
+    if not password:
+        print("error: password from stdin is empty", file=sys.stderr)
+        return 2
+
+    try:
+        secret_enc = encrypt_secret(password, load_secret_key())
+    except CredentialKeyMissing as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    except ValueError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+
+    async def _do(repo: Repo) -> dict[str, Any] | None:
+        host = await _locate_host(repo, args.host)
+        if host is None:
+            return None
+        credential = await repo.upsert_host_credential(
+            host.id,
+            auth_type="password",
+            username=args.username,
+            secret_enc=secret_enc,
+        )
+        return _credential_public(credential)
+
+    out = _run(_dsn(args), _do)
+    if out is None:
+        print(json.dumps({"error": "host not found", "locator": args.host}), file=sys.stderr)
+        return 2
+    print(json.dumps(out, indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_show_credential(args: argparse.Namespace) -> int:
+    async def _do(repo: Repo) -> dict[str, Any] | None:
+        host = await _locate_host(repo, args.host)
+        if host is None:
+            return None
+        credential = await repo.get_host_credential(host.id)
+        return _credential_public(credential) if credential is not None else None
+
+    out = _run(_dsn(args), _do)
+    if out is None:
+        print(json.dumps({"error": "credential not found", "locator": args.host}), file=sys.stderr)
+        return 2
+    print(json.dumps(out, indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_delete_credential(args: argparse.Namespace) -> int:
+    async def _do(repo: Repo) -> dict[str, Any] | None:
+        host = await _locate_host(repo, args.host)
+        if host is None:
+            return None
+        deleted = await repo.delete_host_credential(host.id)
+        return {"host_id": host.id, "deleted": deleted}
+
+    out = _run(_dsn(args), _do)
+    if out is None:
+        print(json.dumps({"error": "host not found", "locator": args.host}), file=sys.stderr)
+        return 2
+    print(json.dumps(out, indent=2, ensure_ascii=False))
     return 0
 
 
@@ -774,6 +859,32 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=cmd_edit_host)
 
     sub.add_parser("list-hosts", parents=[common]).set_defaults(func=cmd_list_hosts)
+
+    sp = sub.add_parser(
+        "set-credential",
+        parents=[common],
+        help="set encrypted SSH password fallback credential for a host",
+    )
+    sp.add_argument("host", help="host id (number) or ssh_target")
+    sp.add_argument("--username", required=True)
+    sp.add_argument("--password-stdin", action="store_true", help="read password from stdin")
+    sp.set_defaults(func=cmd_set_credential)
+
+    sp = sub.add_parser(
+        "show-credential",
+        parents=[common],
+        help="show safe SSH credential metadata for a host",
+    )
+    sp.add_argument("host", help="host id (number) or ssh_target")
+    sp.set_defaults(func=cmd_show_credential)
+
+    sp = sub.add_parser(
+        "delete-credential",
+        parents=[common],
+        help="delete SSH password fallback credential for a host",
+    )
+    sp.add_argument("host", help="host id (number) or ssh_target")
+    sp.set_defaults(func=cmd_delete_credential)
 
     sp = sub.add_parser(
         "dashboard",
