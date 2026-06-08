@@ -92,6 +92,31 @@ test("shows inline local TagEditor and does not render backend-only tags", async
   expect(screen.queryByText("#backend-only")).not.toBeInTheDocument();
 });
 
+test("updates page tag display immediately when editing local tags", async () => {
+  const user = userEvent.setup();
+  addTag("调试中");
+  server.use(
+    http.get("/api/hosts/1", () =>
+      HttpResponse.json({
+        ...HOST_DETAIL,
+        host: { ...HOST_DETAIL.host, id: 1, tags: [] },
+      }),
+    ),
+  );
+
+  renderWithProviders(<App />, { route: "/hosts/1" });
+
+  await screen.findByTestId("tag-editor");
+  expect(screen.getByLabelText("调试中")).not.toBeChecked();
+  expect(screen.getByTestId("host-header-meta")).not.toHaveTextContent("#调试中");
+
+  await user.click(screen.getByLabelText("调试中"));
+
+  await waitFor(() => {
+    expect(screen.getByTestId("host-header-meta")).toHaveTextContent("#调试中");
+  });
+});
+
 test("Sample Now triggers POST and refetches", async () => {
   let posted = 0;
   server.use(
