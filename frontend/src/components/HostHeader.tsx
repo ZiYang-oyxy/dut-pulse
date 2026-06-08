@@ -10,6 +10,32 @@ interface Props {
   host: HostInfo;
 }
 
+async function copyText(text: string): Promise<void> {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch {
+      // Fall through for HTTP/IP deployments where Clipboard API may be blocked.
+    }
+  }
+
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.top = "-9999px";
+  document.body.appendChild(textarea);
+  textarea.select();
+  textarea.setSelectionRange(0, text.length);
+
+  try {
+    if (!document.execCommand("copy")) throw new Error("copy command failed");
+  } finally {
+    textarea.remove();
+  }
+}
+
 export function HostHeader({ host }: Props) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -32,7 +58,7 @@ export function HostHeader({ host }: Props) {
 
   async function copySsh() {
     try {
-      await navigator.clipboard.writeText(host.ssh_target);
+      await copyText(host.ssh_target);
       toast.success("SSH 已复制");
     } catch {
       toast.error("复制失败");

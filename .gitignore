@@ -44,6 +44,7 @@ dut_hosts*.txt
 .vscode/
 
 # Claude Code / Superpowers / Playwright workspace artifacts
+.agents/
 .claude/worktrees/
 .playwright-cli/
 .playwright-mcp/

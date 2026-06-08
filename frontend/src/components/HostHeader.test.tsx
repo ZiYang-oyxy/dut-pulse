@@ -1,6 +1,8 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
+import { afterEach, vi } from "vitest";
 import type { HostInfo } from "../types";
 import { HostHeader } from "./HostHeader";
 import { ToastProvider } from "./ui/Toast";
@@ -31,6 +33,10 @@ function withQuery(children: ReactNode) {
 }
 
 describe("HostHeader", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("三字段全空 → meta 行不渲染", () => {
     render(withQuery(<HostHeader host={makeHost()} />));
     expect(screen.queryByTestId("host-header-meta")).toBeNull();
@@ -66,5 +72,21 @@ describe("HostHeader", () => {
     expect(meta.textContent).toMatch(/类型.*GPU/);
     expect(meta.textContent).toMatch(/分组.*AI/);
     expect(meta.textContent).toContain("#cuda12");
+  });
+
+  it("clipboard API 不可用时使用旧复制路径", async () => {
+    const user = userEvent.setup();
+    Object.defineProperty(document, "execCommand", {
+      configurable: true,
+      value: vi.fn(() => true),
+    });
+    vi.spyOn(window.navigator, "clipboard", "get").mockReturnValue(undefined as never);
+
+    render(withQuery(<HostHeader host={makeHost()} />));
+
+    await user.click(screen.getByTestId("copy-ssh-btn"));
+
+    expect(document.execCommand).toHaveBeenCalledWith("copy");
+    expect(await screen.findByText("SSH 已复制")).toBeInTheDocument();
   });
 });

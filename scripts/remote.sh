@@ -66,6 +66,7 @@ cmd_rsync() {
     log "rsync $REPO/ → $SSH_TARGET:$REMOTE_PATH/"
     rsync -avz --delete \
         --exclude='.git/' \
+        --exclude='.agents/' \
         --exclude='.venv/' \
         --exclude='node_modules/' \
         --exclude='frontend/node_modules/' \
