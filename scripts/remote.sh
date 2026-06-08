@@ -49,8 +49,18 @@ ENV_FILE="$REPO/.env.remote"
 EOF
     exit 1
 }
+_DUT_PULSE_SECRET_KEY_FROM_ENV=0
+_DUT_PULSE_SECRET_KEY_VALUE=""
+if [[ ${DUT_PULSE_SECRET_KEY+x} ]]; then
+    _DUT_PULSE_SECRET_KEY_FROM_ENV=1
+    _DUT_PULSE_SECRET_KEY_VALUE="$DUT_PULSE_SECRET_KEY"
+fi
 # shellcheck disable=SC1090
 source "$ENV_FILE"
+if [[ "$_DUT_PULSE_SECRET_KEY_FROM_ENV" == "1" ]]; then
+    DUT_PULSE_SECRET_KEY="$_DUT_PULSE_SECRET_KEY_VALUE"
+fi
+unset _DUT_PULSE_SECRET_KEY_FROM_ENV _DUT_PULSE_SECRET_KEY_VALUE
 
 : "${REMOTE_HOST:?REMOTE_HOST 未设置}"
 : "${REMOTE_USER:?REMOTE_USER 未设置}"
@@ -61,6 +71,13 @@ SSH_TARGET="$REMOTE_USER@$REMOTE_HOST"
 
 log()  { printf '[%s] %s\n' "$(date '+%H:%M:%S')" "$*"; }
 fail() { printf '[FAIL] %s\n' "$*" >&2; exit 1; }
+
+shell_quote() {
+    local value="${1-}"
+    [[ "$value" != *$'\n'* && "$value" != *$'\r'* ]] \
+        || fail "remote command values must be single-line"
+    printf "'%s'" "${value//\'/\'\\\'\'}"
+}
 
 cmd_rsync() {
     log "rsync $REPO/ → $SSH_TARGET:$REMOTE_PATH/"
@@ -97,9 +114,15 @@ remote_run_tty() {
 _do_sync() {
     local scope="$1" run_smoke="$2"
     : "${DUT_USER:?DUT_USER 未设置 — 请在 .env.remote 里加 DUT_USER=<部署账户>}"
+    local remote_cmd
+    remote_cmd="DUT_USER=$(shell_quote "$DUT_USER") SCOPE=$(shell_quote "$scope")"
+    if [[ -n "${DUT_PULSE_SECRET_KEY:-}" ]]; then
+        remote_cmd="$remote_cmd DUT_PULSE_SECRET_KEY=$(shell_quote "$DUT_PULSE_SECRET_KEY")"
+    fi
+    remote_cmd="$remote_cmd scripts/upgrade.sh"
     cmd_rsync
     log "running upgrade.sh on $REMOTE_HOST (SCOPE=$scope, DUT_USER=$DUT_USER)"
-    remote_run "DUT_USER=$DUT_USER SCOPE=$scope scripts/upgrade.sh"
+    remote_run "$remote_cmd"
     if [[ "$run_smoke" != "1" ]]; then
         log "skip smoke_full.sh (set RUN_SMOKE=1 to force)"
         log "sync OK"

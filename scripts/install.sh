@@ -47,7 +47,7 @@ log "building frontend"
 ( cd frontend && npm ci --silent && npm run build )
 [[ -f frontend/dist/index.html ]] || fail "frontend build produced no dist/index.html"
 
-# 5) systemd unit (placeholders __DUT_USER__ / __DUT_PULSE_DSN__ / __DUT_PULSE_SECRET_KEY__ 渲染后安装)
+# 5) systemd unit (placeholders __DUT_USER__ / __DUT_PULSE_DSN__ 渲染后安装;secret key 写入 root-only env file)
 log "installing systemd unit"
 need_sudo
 install_unit_if_changed "$REPO" || true  # 0=changed, 1=unchanged, 2=error

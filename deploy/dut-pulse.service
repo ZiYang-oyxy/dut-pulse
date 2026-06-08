@@ -12,7 +12,7 @@ WorkingDirectory=/opt/dut-pulse
 
 # PG DSN —— upgrade.sh 部署时按 .env.remote 渲染替换。
 Environment=DUT_PULSE_DSN=__DUT_PULSE_DSN__
-Environment=DUT_PULSE_SECRET_KEY=__DUT_PULSE_SECRET_KEY__
+EnvironmentFile=-/etc/dut-pulse/secret.env
 Environment=DUT_PULSE_SCHED=1
 StateDirectory=dut-pulse
 StateDirectoryMode=0750
