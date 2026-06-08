@@ -1,0 +1,68 @@
+{
+  "planPath": "docs/superpowers/plans/2026-06-08-frontend-local-state.md",
+  "tasks": [
+    {
+      "id": 4,
+      "subject": "Task 1: localStore — localStorage 门面与事件广播",
+      "status": "pending",
+      "description": "**Goal:** 提供单一入口的 store API,封装三个 key 的读写、容错、变更广播。\n\n**Files:**\n- Create: `frontend/src/lib/localStore.ts`\n- Test: `frontend/src/lib/localStore.test.ts`\n\n**Verify:** `cd frontend && npm test -- --run src/lib/localStore.test.ts`\n\n```json:metadata\n{\"files\":[\"frontend/src/lib/localStore.ts\",\"frontend/src/lib/localStore.test.ts\"],\"verifyCommand\":\"cd frontend && npm test -- --run src/lib/localStore.test.ts\"}\n```"
+    },
+    {
+      "id": 5,
+      "subject": "Task 2: filters — mergeFromStore 合并规则",
+      "status": "pending",
+      "blockedBy": [4],
+      "description": "**Goal:** filters.ts 新增 mergeFromStore;localTags 不进 URL。\n\n```json:metadata\n{\"files\":[\"frontend/src/lib/filters.ts\",\"frontend/src/lib/filters.test.ts\"],\"verifyCommand\":\"cd frontend && npm test -- --run src/lib/filters.test.ts\"}\n```"
+    },
+    {
+      "id": 6,
+      "subject": "Task 3: App 顶层 — 首屏合并 + sp 写回 store",
+      "status": "pending",
+      "blockedBy": [4, 5],
+      "description": "**Goal:** App 启动按合并规则恢复;URL 变化写回 saveFilters。\n\n```json:metadata\n{\"files\":[\"frontend/src/App.tsx\",\"frontend/src/App.test.tsx\"],\"verifyCommand\":\"cd frontend && npm test -- --run src/App.test.tsx\"}\n```"
+    },
+    {
+      "id": 7,
+      "subject": "Task 4: TagEditor 组件",
+      "status": "pending",
+      "blockedBy": [4],
+      "description": "**Goal:** 复选/新建/外部点击关闭弹层。\n\n```json:metadata\n{\"files\":[\"frontend/src/components/TagEditor.tsx\",\"frontend/src/components/TagEditor.test.tsx\"],\"verifyCommand\":\"cd frontend && npm test -- --run src/components/TagEditor.test.tsx\"}\n```"
+    },
+    {
+      "id": 8,
+      "subject": "Task 5: HostRow — hover ✎ + 渲染本地标签",
+      "status": "pending",
+      "blockedBy": [7],
+      "description": "**Goal:** Tags 列切本地源,hover ✎ 弹 TagEditor。\n\n```json:metadata\n{\"files\":[\"frontend/src/components/HostRow.tsx\",\"frontend/src/components/HostRow.test.tsx\"],\"verifyCommand\":\"cd frontend && npm test -- --run src/components/HostRow.test.tsx\"}\n```"
+    },
+    {
+      "id": 9,
+      "subject": "Task 6: FilterBar — tagOptions 切本地 + 新建/删除入口",
+      "status": "pending",
+      "blockedBy": [4],
+      "description": "**Goal:** LocalTagPicker 取代 tag MultiSelect;选中入 filters.localTags 不进 URL;含新建/✕。\n\n```json:metadata\n{\"files\":[\"frontend/src/components/FilterBar.tsx\",\"frontend/src/components/FilterBar.test.tsx\"],\"verifyCommand\":\"cd frontend && npm test -- --run src/components/FilterBar.test.tsx\"}\n```"
+    },
+    {
+      "id": 10,
+      "subject": "Task 7: DashboardPage — 客户端 localTags 过滤 + limit 提升",
+      "status": "pending",
+      "blockedBy": [4, 5, 6, 9],
+      "description": "**Goal:** 不传 ?tag=;localTags 客户端过滤;localTags 非空 limit=10000。\n\n```json:metadata\n{\"files\":[\"frontend/src/pages/DashboardPage.tsx\",\"frontend/src/pages/DashboardPage.test.tsx\"],\"verifyCommand\":\"cd frontend && npm test -- --run src/pages/DashboardPage.test.tsx\"}\n```"
+    },
+    {
+      "id": 11,
+      "subject": "Task 8: HostDetailPage — 内联 TagEditor",
+      "status": "pending",
+      "blockedBy": [7],
+      "description": "**Goal:** 详情页常驻 TagEditor。\n\n```json:metadata\n{\"files\":[\"frontend/src/pages/HostDetailPage.tsx\",\"frontend/src/pages/HostDetailPage.test.tsx\"],\"verifyCommand\":\"cd frontend && npm test -- --run src/pages/HostDetailPage.test.tsx\"}\n```"
+    },
+    {
+      "id": 12,
+      "subject": "Task 9: 端到端冒烟 + 全套测试",
+      "status": "pending",
+      "blockedBy": [4, 5, 6, 7, 8, 9, 10, 11],
+      "description": "**Goal:** build 通过 + 全套 vitest 绿 + 手工冒烟三场景。\n\n```json:metadata\n{\"files\":[],\"verifyCommand\":\"cd frontend && npm run build && npm test -- --run\"}\n```"
+    }
+  ],
+  "lastUpdated": "2026-06-08T00:00:00Z"
+}
