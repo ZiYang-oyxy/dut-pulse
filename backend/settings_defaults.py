@@ -26,6 +26,7 @@ DEFAULTS: Final[dict[str, Any]] = {
     # user-process classifier thresholds (detached workload)
     "user_proc_cpu_pct": 10.0,  # float, ∑pcpu 阈值(detached 用户进程)
     "user_proc_rss_mib": 1024,  # int MiB, ∑rss 阈值(detached 用户进程)
+    "collector_ignore_source_ips": [],  # list[str], 中控机/jump 等采集来源 IP
     # notifications (V2 stub)
     "webhook_url": None,  # str | None
 }

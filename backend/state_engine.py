@@ -71,6 +71,10 @@ def _is_in_use(
         reasons.append(f"{parsed.tmux_session_count} tmux/screen session(s) active")
         in_use = True
 
+    if parsed.notty_session_count > 0:
+        reasons.append(f"{parsed.notty_session_count} notty ssh session(s) active")
+        in_use = True
+
     return in_use, reasons
 
 

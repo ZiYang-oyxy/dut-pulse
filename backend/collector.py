@@ -37,6 +37,9 @@ AGG_CMD: str = (
     'echo "===LAST==="; last -F -n 200; '
     'echo "===PSF==="; '
     "ps -eo pid,ppid,stat,tty,user,pcpu,rss,comm --no-headers 2>/dev/null; "
+    'echo "===SSHD_CONN==="; '
+    "ss -tnp state established '( sport = :22 )' 2>/dev/null || true; "
+    'echo "===SSH_CONNECTION==="; printf "%s\\n" "$SSH_CONNECTION"; '
     'echo "===TMUX==="; '
     '{ tmux ls 2>/dev/null; screen -ls 2>/dev/null | grep -E "Detached|Attached"; } || true; '
     'echo "===END==="'
@@ -195,7 +198,12 @@ async def _sample_one_inner(
                 auth_failed = False
 
         try:
-            parsed = parse_all(raw)
+            parsed = parse_all(
+                raw,
+                cpu_pct_thr=float(config.get("user_proc_cpu_pct", 10.0)),
+                rss_mib_thr=float(config.get("user_proc_rss_mib", 1024.0)),
+                ignored_ssh_source_ips=set(config.get("collector_ignore_source_ips") or ()),
+            )
         except Exception as e:  # noqa: BLE001
             log.exception("parse_all crashed for %s", host.ssh_target)
             reachable = False

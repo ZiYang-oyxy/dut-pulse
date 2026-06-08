@@ -46,6 +46,7 @@ def _ps(**over: Any) -> ParsedSample:
         detached_workload=False,
         top_cmds=[],
         tmux_session_count=0,
+        notty_session_count=0,
     )
     base.update(over)
     # 便利:测试若只传 load_ratio,自动反推 load_5m,使新双段阈值
@@ -296,6 +297,17 @@ class TestTruthTableSpec8:
         )
         d = decide_state(ps, config=CONFIG, last_login_ts=None, now=0)
         assert d.state == "FREE"
+
+    def test_notty_ssh_low_load_occupied(self) -> None:
+        ps = _ps(active_users=0, load_ratio=0.1, notty_session_count=1)
+        d = decide_state(ps, config=CONFIG, last_login_ts=None, now=0)
+        assert d.state == "OCCUPIED"
+        assert any("notty ssh" in r for r in d.reasons)
+
+    def test_notty_ssh_high_load_busy(self) -> None:
+        ps = _ps(active_users=0, load_ratio=0.9, notty_session_count=1)
+        d = decide_state(ps, config=CONFIG, last_login_ts=None, now=0)
+        assert d.state == "BUSY"
 
 
 class TestBusyThresholdDualSegment:

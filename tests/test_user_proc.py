@@ -203,3 +203,55 @@ class TestCenterSelfProbe:
         # bash + sshd 仍是 user_proc(谱系 + pts 子树),但 ps 不计入 cpu_sum
         assert s.user_proc_cpu_pct == 0.0  # 不含 ps 的 200%
         assert s.detached_workload is False
+
+
+class TestNottySsh:
+    def test_notty_from_non_ignored_source_is_user_activity(self) -> None:
+        rows = [
+            _row(1, 0, "systemd"),
+            _row(100, 1, "sshd"),
+            _row(200, 100, "sshd", user="root"),
+            _row(201, 200, "bash", pcpu=0.2),
+        ]
+        s = summarize_user_procs(
+            rows,
+            tmux_session_count=0,
+            cpu_pct_thr=THR_CPU,
+            rss_mib_thr=THR_RSS,
+            ssh_sources={200: "192.0.2.9"},
+            ignored_ssh_source_ips=set(),
+        )
+        assert s.user_proc_count == 2
+        assert s.notty_session_count == 1
+        assert s.notty_top_user == "root"
+        assert s.notty_top_user_from == "192.0.2.9"
+
+    def test_notty_from_ignored_source_is_not_user_activity(self) -> None:
+        rows = [
+            _row(1, 0, "systemd"),
+            _row(100, 1, "sshd"),
+            _row(200, 100, "sshd", user="root"),
+            _row(201, 200, "bash", pcpu=200.0),
+        ]
+        s = summarize_user_procs(
+            rows,
+            tmux_session_count=0,
+            cpu_pct_thr=THR_CPU,
+            rss_mib_thr=THR_RSS,
+            ssh_sources={200: "192.0.2.12"},
+            ignored_ssh_source_ips={"192.0.2.12"},
+        )
+        assert s.user_proc_count == 0
+        assert s.notty_session_count == 0
+        assert s.detached_workload is False
+
+    def test_notty_without_source_mapping_is_not_user_activity(self) -> None:
+        rows = [
+            _row(1, 0, "systemd"),
+            _row(100, 1, "sshd"),
+            _row(200, 100, "sshd", user="root"),
+            _row(201, 200, "bash", pcpu=200.0),
+        ]
+        s = _summarize(rows)
+        assert s.user_proc_count == 0
+        assert s.notty_session_count == 0

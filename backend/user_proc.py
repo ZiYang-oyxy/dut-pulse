@@ -31,6 +31,9 @@ class UserProcSummary:
     detached_workload: bool = False
     top_cmds: list[str] = field(default_factory=list)
     tmux_session_count: int = 0
+    notty_session_count: int = 0
+    notty_top_user: str | None = None
+    notty_top_user_from: str | None = None
 
 
 def _comm_matches_prefix(comm: str, prefixes: tuple[str, ...]) -> bool:
@@ -73,6 +76,8 @@ def _is_user_proc(
     pid: int,
     by_pid: dict[int, PsRow],
     children: dict[int, list[int]],
+    ssh_sources: dict[int, str],
+    ignored_ssh_source_ips: set[str],
 ) -> bool:
     """True iff pid 在『真用户活动子树』中。
 
@@ -108,8 +113,12 @@ def _is_user_proc(
                 cur = node.ppid if node.ppid != cur else None
                 depth += 1
                 continue
-            # 连接级 sshd:子树有 pts 才算真用户,否则是中心机探测之类的。
-            return _subtree_has_pts(cur, by_pid, children)
+            # 连接级 sshd:有 pts 是人工登录;notty 则必须能映射来源 IP,
+            # 且来源不在采集链路排除列表中。
+            if _subtree_has_pts(cur, by_pid, children):
+                return True
+            source = ssh_sources.get(cur)
+            return source is not None and source not in ignored_ssh_source_ips
         cur = node.ppid if node.ppid != cur else None  # 防自指
         depth += 1
     return False
@@ -121,18 +130,37 @@ def summarize_user_procs(
     tmux_session_count: int,
     cpu_pct_thr: float,
     rss_mib_thr: float,
+    ssh_sources: dict[int, str] | None = None,
+    ignored_ssh_source_ips: set[str] | None = None,
 ) -> UserProcSummary:
     if not rows:
         return UserProcSummary(tmux_session_count=tmux_session_count)
 
+    ssh_sources = ssh_sources or {}
+    ignored_ssh_source_ips = ignored_ssh_source_ips or set()
     by_pid = {r.pid: r for r in rows}
     children = _build_children_index(rows)
 
     user_rows: list[PsRow] = [
-        r for r in rows if r.comm not in _SAMPLER_TOOLS and _is_user_proc(r.pid, by_pid, children)
+        r
+        for r in rows
+        if r.comm not in _SAMPLER_TOOLS
+        and _is_user_proc(r.pid, by_pid, children, ssh_sources, ignored_ssh_source_ips)
     ]
     if not user_rows:
         return UserProcSummary(tmux_session_count=tmux_session_count)
+
+    user_pids = {r.pid for r in user_rows}
+    notty_roots = [
+        r
+        for r in user_rows
+        if _comm_matches_prefix(r.comm, ("sshd",))
+        and r.ppid != 1
+        and r.pid in ssh_sources
+        and ssh_sources[r.pid] not in ignored_ssh_source_ips
+        and not _subtree_has_pts(r.pid, by_pid, children)
+        and any(child in user_pids for child in children.get(r.pid, ()))
+    ]
 
     cpu_sum = sum(r.pcpu for r in user_rows)
     rss_sum_mib = sum(r.rss_kib for r in user_rows) / 1024.0
@@ -164,4 +192,7 @@ def summarize_user_procs(
         detached_workload=detached,
         top_cmds=top,
         tmux_session_count=tmux_session_count,
+        notty_session_count=len(notty_roots),
+        notty_top_user=notty_roots[0].user if notty_roots else None,
+        notty_top_user_from=ssh_sources.get(notty_roots[0].pid) if notty_roots else None,
     )

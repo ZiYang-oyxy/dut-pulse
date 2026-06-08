@@ -14,6 +14,7 @@ from backend.parser import (
     parse_last,
     parse_mem,
     parse_nproc,
+    parse_ssh_connections,
     parse_uptime,
     parse_who_w,
     split_aggregated,
@@ -150,6 +151,68 @@ def test_parse_mem_bare_mib() -> None:
 def test_parse_mem_empty_or_garbage() -> None:
     assert parse_mem("") is None
     assert parse_mem("no Mem line here") is None
+
+
+def test_parse_ssh_connections_maps_sshd_pid_to_peer_ip() -> None:
+    text = (
+        'ESTAB 0 0 203.0.113.10:22 192.0.2.9:58122 users:(("sshd",pid=200,fd=4))\n'
+        'ESTAB 0 0 203.0.113.10:22 192.0.2.12:58123 users:(("sshd",pid=201,fd=4))\n'
+    )
+    assert parse_ssh_connections(text) == {200: "192.0.2.9", 201: "192.0.2.12"}
+
+
+def test_parse_all_sets_notty_activity_from_non_ignored_ssh_source() -> None:
+    raw = """\
+===HOST===
+h
+===UPTIME===
+ 12:00:00 up 1 day,  0 users,  load average: 1.00, 1.00, 1.00
+===NPROC===
+16
+===WHO===
+===W===
+===LAST===
+===PSF===
+1 0 Ss ? root 0.0 4096 systemd /sbin/init
+100 1 Ss ? root 0.0 11000 sshd sshd: /usr/sbin/sshd -D
+200 100 Ss ? root 0.0 12000 sshd sshd: root@notty
+201 200 Ss ? root 0.2 5000 bash bash -s
+===SSHD_CONN===
+ESTAB 0 0 203.0.113.10:22 192.0.2.9:58122 users:(("sshd",pid=200,fd=4))
+===END===
+"""
+    sample = parse_all(raw, ignored_ssh_source_ips={"192.0.2.12"})
+    assert sample.notty_session_count == 1
+    assert sample.user_proc_count == 2
+    assert sample.top_user == "root"
+    assert sample.top_user_from == "192.0.2.9"
+
+
+def test_parse_all_auto_ignores_current_collector_ssh_connection() -> None:
+    raw = """\
+===HOST===
+h
+===UPTIME===
+ 12:00:00 up 1 day,  0 users,  load average: 1.00, 1.00, 1.00
+===NPROC===
+16
+===WHO===
+===W===
+===LAST===
+===PSF===
+1 0 Ss ? root 0.0 4096 systemd /sbin/init
+100 1 Ss ? root 0.0 11000 sshd sshd: /usr/sbin/sshd -D
+200 100 Ss ? root 0.0 12000 sshd sshd: root@notty
+201 200 Ss ? root 200.0 5000 ps ps -eo pid
+===SSHD_CONN===
+ESTAB 0 0 203.0.113.10:22 192.0.2.12:58122 users:(("sshd",pid=200,fd=4))
+===SSH_CONNECTION===
+192.0.2.12 58122 203.0.113.10 22
+===END===
+"""
+    sample = parse_all(raw)
+    assert sample.notty_session_count == 0
+    assert sample.user_proc_count == 0
 
 
 class TestWhoW:

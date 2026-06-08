@@ -417,6 +417,45 @@ def parse_tmux_list(text: str) -> int:
     return len(_TMUX_LINE_RE.findall(text))
 
 
+_SSHD_PID_RE: Final[re.Pattern[str]] = re.compile(r'"sshd",pid=(?P<pid>\d+),')
+
+
+def _peer_ip(peer: str) -> str | None:
+    peer = peer.strip()
+    if not peer:
+        return None
+    if peer.startswith("["):
+        end = peer.find("]")
+        return peer[1:end] if end > 1 else None
+    if ":" not in peer:
+        return peer
+    return peer.rsplit(":", 1)[0]
+
+
+def parse_ssh_connections(text: str) -> dict[int, str]:
+    """Parse `ss -tnp` rows into {sshd_pid: peer_ip}."""
+    out: dict[int, str] = {}
+    if not text or not text.strip():
+        return out
+    for line in text.splitlines():
+        m = _SSHD_PID_RE.search(line)
+        if not m:
+            continue
+        parts = line.split()
+        if len(parts) < 5:
+            continue
+        peer = _peer_ip(parts[4])
+        if peer is None:
+            continue
+        out[int(m.group("pid"))] = peer
+    return out
+
+
+def _ssh_connection_client_ip(text: str) -> str | None:
+    parts = (text or "").strip().split()
+    return parts[0] if len(parts) >= 4 else None
+
+
 @dataclass(slots=True)
 class ParsedSample:
     hostname: str | None
@@ -440,6 +479,7 @@ class ParsedSample:
     top_cmds: list[str] = field(default_factory=list)
     tmux_session_count: int = 0
     boots: list[BootEntry] = field(default_factory=list)
+    notty_session_count: int = 0
 
 
 _RAW_EXCERPT_LIMIT: Final[int] = 4096
@@ -452,6 +492,7 @@ def parse_all(
     *,
     cpu_pct_thr: float = _DEFAULT_USER_PROC_CPU_PCT,
     rss_mib_thr: float = _DEFAULT_USER_PROC_RSS_MIB,
+    ignored_ssh_source_ips: set[str] | None = None,
 ) -> ParsedSample:
     """Top-level: split + parse all sections, return a single dataclass."""
     from backend.user_proc import summarize_user_procs
@@ -477,12 +518,19 @@ def parse_all(
     if "PSF" not in parts and "no sections" not in errors:
         errors.append("missing PSF")
     ps_rows = parse_ps_forest(parts.get("PSF", ""))
+    ssh_sources = parse_ssh_connections(parts.get("SSHD_CONN", ""))
+    ignored_sources = set(ignored_ssh_source_ips or set())
+    current_ssh_source = _ssh_connection_client_ip(parts.get("SSH_CONNECTION", ""))
+    if current_ssh_source is not None:
+        ignored_sources.add(current_ssh_source)
     tmux_count = parse_tmux_list(parts.get("TMUX", ""))
     user_proc = summarize_user_procs(
         ps_rows,
         tmux_session_count=tmux_count,
         cpu_pct_thr=cpu_pct_thr,
         rss_mib_thr=rss_mib_thr,
+        ssh_sources=ssh_sources,
+        ignored_ssh_source_ips=ignored_sources,
     )
 
     load_ratio: float | None = None
@@ -500,8 +548,8 @@ def parse_all(
         mem_used_pct=mem,
         active_users=who_summary.active_users,
         min_idle_sec=who_summary.min_idle_sec,
-        top_user=who_summary.top_user,
-        top_user_from=who_summary.top_user_from,
+        top_user=who_summary.top_user or user_proc.notty_top_user,
+        top_user_from=who_summary.top_user_from or user_proc.notty_top_user_from,
         sessions=sessions,
         raw_excerpt=excerpt,
         errors=errors,
@@ -513,4 +561,5 @@ def parse_all(
         top_cmds=user_proc.top_cmds,
         tmux_session_count=user_proc.tmux_session_count,
         boots=boots,
+        notty_session_count=user_proc.notty_session_count,
     )
