@@ -161,6 +161,14 @@ def test_parse_ssh_connections_maps_sshd_pid_to_peer_ip() -> None:
     assert parse_ssh_connections(text) == {200: "192.0.2.9", 201: "192.0.2.12"}
 
 
+def test_parse_ssh_connections_maps_peer_when_ss_omits_state_column() -> None:
+    text = (
+        '0 0 203.0.113.10:22 192.0.2.9:58122 users:(("sshd",pid=200,fd=4))\n'
+        '0 0 203.0.113.10:22 192.0.2.12:58123 users:(("sshd",pid=201,fd=4))\n'
+    )
+    assert parse_ssh_connections(text) == {200: "192.0.2.9", 201: "192.0.2.12"}
+
+
 def test_parse_all_sets_notty_activity_from_non_ignored_ssh_source() -> None:
     raw = """\
 ===HOST===

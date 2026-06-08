@@ -424,6 +424,8 @@ def _peer_ip(peer: str) -> str | None:
     peer = peer.strip()
     if not peer:
         return None
+    if peer.startswith("users:"):
+        return None
     if peer.startswith("["):
         end = peer.find("]")
         return peer[1:end] if end > 1 else None
@@ -444,7 +446,8 @@ def parse_ssh_connections(text: str) -> dict[int, str]:
         parts = line.split()
         if len(parts) < 5:
             continue
-        peer = _peer_ip(parts[4])
+        users_idx = next((i for i, part in enumerate(parts) if part.startswith("users:")), None)
+        peer = _peer_ip(parts[users_idx - 1]) if users_idx is not None and users_idx > 0 else None
         if peer is None:
             continue
         out[int(m.group("pid"))] = peer
