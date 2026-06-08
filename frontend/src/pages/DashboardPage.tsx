@@ -1,20 +1,37 @@
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { ApiError, getFacets, listHosts } from "../lib/api";
 import { hostQueryParamsFromSearch } from "../lib/filters";
+import { getFiltersSnapshot, getHostTagsSnapshot, subscribe } from "../lib/localStore";
 import { FilterBar } from "../components/FilterBar";
 import { HostTable } from "../components/HostTable";
 import { ErrorBanner } from "../components/ui/ErrorBanner";
 import type { MultiSelectOption } from "../components/ui/MultiSelect";
+import type { HostListItem } from "../types";
 
 function toOptions(values: string[]): MultiSelectOption[] {
   return values.map((v) => ({ value: v, label: v }));
 }
 
+function filterByLocalTags(hosts: HostListItem[], localTags: string[], hostTags: Record<number, string[]>) {
+  if (localTags.length === 0) return hosts;
+  return hosts.filter((host) => {
+    const tags = hostTags[host.id] ?? [];
+    return localTags.every((tag) => tags.includes(tag));
+  });
+}
+
 export default function DashboardPage() {
   const [sp] = useSearchParams();
-  const params = hostQueryParamsFromSearch(sp);
+  const storedFilters = useSyncExternalStore(subscribe, getFiltersSnapshot, getFiltersSnapshot);
+  const hostTags = useSyncExternalStore(subscribe, getHostTagsSnapshot, getHostTagsSnapshot);
+  const localTags = storedFilters?.localTags ?? [];
+  const params = useMemo(() => {
+    const next = hostQueryParamsFromSearch(sp);
+    if (localTags.length > 0) return { ...next, limit: 10000 };
+    return next;
+  }, [sp, localTags]);
 
   const q = useQuery({
     queryKey: ["hosts", params],
@@ -37,6 +54,7 @@ export default function DashboardPage() {
   const categoryOptions = useMemo(() => toOptions(facets.categories), [facets.categories]);
   const groupOptions = useMemo(() => toOptions(facets.groups), [facets.groups]);
   const tagOptions = useMemo(() => toOptions(facets.tags), [facets.tags]);
+  const hosts = q.data ? filterByLocalTags(q.data.hosts, localTags, hostTags) : [];
 
   return (
     <div data-testid="page-dashboard" className="space-y-4">
@@ -58,7 +76,7 @@ export default function DashboardPage() {
       {q.isLoading ? (
         <HostTable hosts={[]} loading />
       ) : q.data ? (
-        <HostTable hosts={q.data.hosts} />
+        <HostTable hosts={hosts} />
       ) : null}
     </div>
   );
