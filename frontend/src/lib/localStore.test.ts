@@ -123,6 +123,56 @@ describe("localStore", () => {
     expect(loadFilters()?.localTags).toEqual(["keep"]);
   });
 
+  test("removing a tag emits one event for a cascade mutation", () => {
+    window.localStorage.setItem(K_CATALOG, JSON.stringify(["keep", "drop"]));
+    window.localStorage.setItem(
+      K_HOST_TAGS,
+      JSON.stringify({ 7: ["keep", "drop"], 8: ["drop"] }),
+    );
+    saveFilters({
+      window: "24h",
+      state: [],
+      category: [],
+      group: [],
+      localTags: ["keep", "drop"],
+    });
+
+    let count = 0;
+    const unsubscribe = subscribe(() => {
+      count += 1;
+    });
+
+    removeTag("drop");
+
+    unsubscribe();
+    expect(count).toBe(1);
+  });
+
+  test("removing an absent tag does not write or notify", () => {
+    window.localStorage.setItem(K_CATALOG, JSON.stringify(["keep"]));
+    window.localStorage.setItem(K_HOST_TAGS, JSON.stringify({ 7: ["keep"] }));
+    saveFilters({
+      window: "24h",
+      state: [],
+      category: [],
+      group: [],
+      localTags: ["keep"],
+    });
+
+    let count = 0;
+    const unsubscribe = subscribe(() => {
+      count += 1;
+    });
+
+    removeTag("absent");
+
+    unsubscribe();
+    expect(count).toBe(0);
+    expect(loadTagCatalog()).toEqual(["keep"]);
+    expect(loadHostTags()).toEqual({ 7: ["keep"] });
+    expect(loadFilters()?.localTags).toEqual(["keep"]);
+  });
+
   test("returns null for malformed filters JSON without throwing", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     window.localStorage.setItem(K_FILTERS, "{bad json");
@@ -186,5 +236,53 @@ describe("localStore", () => {
     expect(getFiltersSnapshot()).toEqual(loadFilters());
     expect(getHostTagsSnapshot()).toEqual(loadHostTags());
     expect(getTagCatalogSnapshot()).toEqual(loadTagCatalog());
+  });
+
+  test("snapshot functions keep stable references between writes", () => {
+    saveFilters({
+      window: "7d",
+      state: ["BUSY"],
+      category: [],
+      group: [],
+      q: "foo",
+      localTags: ["a"],
+    });
+    setHostTags(7, ["a"]);
+    addTag("a");
+
+    expect(getFiltersSnapshot()).toBe(getFiltersSnapshot());
+    expect(getHostTagsSnapshot()).toBe(getHostTagsSnapshot());
+    expect(getTagCatalogSnapshot()).toBe(getTagCatalogSnapshot());
+  });
+
+  test("snapshot references change after relevant writes", () => {
+    saveFilters({
+      window: "7d",
+      state: ["BUSY"],
+      category: [],
+      group: [],
+      q: "foo",
+      localTags: ["a"],
+    });
+    setHostTags(7, ["a"]);
+    addTag("a");
+
+    const filters = getFiltersSnapshot();
+    const hostTags = getHostTagsSnapshot();
+    const catalog = getTagCatalogSnapshot();
+
+    saveFilters({
+      window: "30d",
+      state: [],
+      category: [],
+      group: [],
+      localTags: [],
+    });
+    setHostTags(7, ["b"]);
+    addTag("b");
+
+    expect(getFiltersSnapshot()).not.toBe(filters);
+    expect(getHostTagsSnapshot()).not.toBe(hostTags);
+    expect(getTagCatalogSnapshot()).not.toBe(catalog);
   });
 });

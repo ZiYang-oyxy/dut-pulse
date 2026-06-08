@@ -18,11 +18,25 @@ export interface StoredFilters {
 
 export type HostTags = Record<number, string[]>;
 
+let activeStorage: Storage | undefined;
+let filtersCache: StoredFilters | null | undefined;
+let hostTagsCache: HostTags | undefined;
+let catalogCache: string[] | undefined;
+
+function ensureStorageCurrent() {
+  if (activeStorage === window.localStorage) return;
+  activeStorage = window.localStorage;
+  filtersCache = undefined;
+  hostTagsCache = undefined;
+  catalogCache = undefined;
+}
+
 function warnStorage(message: string, error: unknown) {
   console.warn(`[localStore] ${message}`, error);
 }
 
 function readJSON<T>(key: string, fallback: T): T {
+  ensureStorageCurrent();
   try {
     const raw = window.localStorage.getItem(key);
     if (raw == null) return fallback;
@@ -38,6 +52,7 @@ function dispatchStoreChanged() {
 }
 
 function writeJSON(key: string, value: unknown) {
+  ensureStorageCurrent();
   try {
     window.localStorage.setItem(key, JSON.stringify(value));
   } catch (error) {
@@ -54,8 +69,16 @@ function sortTags(tags: string[]) {
   return [...tags].sort((a, b) => a.localeCompare(b, "zh-u-co-stroke"));
 }
 
+function writeLocalStorage(key: string, value: unknown) {
+  window.localStorage.setItem(key, JSON.stringify(value));
+}
+
 export function loadFilters(): StoredFilters | null {
-  return readJSON<StoredFilters | null>(K_FILTERS, null);
+  ensureStorageCurrent();
+  if (filtersCache === undefined) {
+    filtersCache = readJSON<StoredFilters | null>(K_FILTERS, null);
+  }
+  return filtersCache;
 }
 
 export function getFiltersSnapshot(): StoredFilters | null {
@@ -63,11 +86,16 @@ export function getFiltersSnapshot(): StoredFilters | null {
 }
 
 export function saveFilters(filters: StoredFilters) {
+  filtersCache = filters;
   writeJSON(K_FILTERS, filters);
 }
 
 export function loadHostTags(): HostTags {
-  return readJSON<HostTags>(K_HOST_TAGS, {});
+  ensureStorageCurrent();
+  if (hostTagsCache === undefined) {
+    hostTagsCache = readJSON<HostTags>(K_HOST_TAGS, {});
+  }
+  return hostTagsCache;
 }
 
 export function getHostTagsSnapshot(): HostTags {
@@ -75,18 +103,23 @@ export function getHostTagsSnapshot(): HostTags {
 }
 
 export function setHostTags(hostId: number, tags: string[]) {
-  const hostTags = loadHostTags();
+  const hostTags = { ...loadHostTags() };
   const normalized = normalizeTags(tags);
   if (normalized.length > 0) {
     hostTags[hostId] = normalized;
   } else {
     delete hostTags[hostId];
   }
+  hostTagsCache = hostTags;
   writeJSON(K_HOST_TAGS, hostTags);
 }
 
 export function loadTagCatalog(): string[] {
-  return readJSON<string[]>(K_CATALOG, []);
+  ensureStorageCurrent();
+  if (catalogCache === undefined) {
+    catalogCache = readJSON<string[]>(K_CATALOG, []);
+  }
+  return catalogCache;
 }
 
 export function getTagCatalogSnapshot(): string[] {
@@ -94,7 +127,8 @@ export function getTagCatalogSnapshot(): string[] {
 }
 
 export function saveTagCatalog(tags: string[]) {
-  writeJSON(K_CATALOG, sortTags(normalizeTags(tags)));
+  catalogCache = sortTags(normalizeTags(tags));
+  writeJSON(K_CATALOG, catalogCache);
 }
 
 export function addTag(name: string) {
@@ -109,26 +143,46 @@ export function removeTag(name: string) {
   const tag = name.trim();
   if (!tag) return;
 
-  saveTagCatalog(loadTagCatalog().filter((item) => item !== tag));
+  const catalog = loadTagCatalog();
+  const nextCatalog = catalog.filter((item) => item !== tag);
+  const catalogChanged = nextCatalog.length !== catalog.length;
 
   const hostTags = loadHostTags();
+  const nextHostTags: HostTags = {};
+  let hostTagsChanged = false;
   for (const [hostId, tags] of Object.entries(hostTags)) {
     const nextTags = tags.filter((item) => item !== tag);
+    if (nextTags.length !== tags.length) {
+      hostTagsChanged = true;
+    }
     if (nextTags.length > 0) {
-      hostTags[Number(hostId)] = nextTags;
-    } else {
-      delete hostTags[Number(hostId)];
+      nextHostTags[Number(hostId)] = nextTags;
     }
   }
-  writeJSON(K_HOST_TAGS, hostTags);
 
   const filters = loadFilters();
-  if (filters) {
-    saveFilters({
-      ...filters,
-      localTags: filters.localTags.filter((item) => item !== tag),
-    });
+  const nextFilters = filters
+    ? { ...filters, localTags: filters.localTags.filter((item) => item !== tag) }
+    : null;
+  const filtersChanged = Boolean(
+    filters && nextFilters.localTags.length !== filters.localTags.length,
+  );
+
+  if (!catalogChanged && !hostTagsChanged && !filtersChanged) return;
+
+  catalogCache = nextCatalog;
+  hostTagsCache = nextHostTags;
+  filtersCache = nextFilters;
+  try {
+    writeLocalStorage(K_CATALOG, nextCatalog);
+    writeLocalStorage(K_HOST_TAGS, nextHostTags);
+    if (nextFilters) {
+      writeLocalStorage(K_FILTERS, nextFilters);
+    }
+  } catch (error) {
+    warnStorage(`failed to remove tag ${tag}`, error);
   }
+  dispatchStoreChanged();
 }
 
 export function subscribe(cb: () => void) {
