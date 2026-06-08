@@ -91,6 +91,7 @@ export function TagEditor({ hostId, onClose }: Props) {
       </div>
       <div className="border-t border-border p-2">
         <input
+          aria-label="新建标签"
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {

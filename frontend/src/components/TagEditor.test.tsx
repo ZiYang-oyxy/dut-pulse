@@ -63,7 +63,7 @@ describe("TagEditor", () => {
     const user = userEvent.setup();
 
     render(<TagEditor hostId={9} onClose={() => {}} />);
-    await user.type(screen.getByPlaceholderText("+ 新建标签"), "调试中{enter}");
+    await user.type(screen.getByRole("textbox", { name: "新建标签" }), "调试中{enter}");
 
     expect(loadTagCatalog()).toContain("调试中");
     expect(loadHostTags()[9]).toContain("调试中");
