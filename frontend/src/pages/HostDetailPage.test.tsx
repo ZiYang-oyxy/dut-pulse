@@ -3,6 +3,31 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse, server } from "../test/msw-server";
 import { renderWithProviders } from "../test/render";
 import App from "../App";
+import { addTag, setHostTags } from "../lib/localStore";
+
+function createMemoryStorage(): Storage {
+  const entries = new Map<string, string>();
+  return {
+    get length() {
+      return entries.size;
+    },
+    clear() {
+      entries.clear();
+    },
+    getItem(key: string) {
+      return entries.get(key) ?? null;
+    },
+    key(index: number) {
+      return Array.from(entries.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      entries.delete(key);
+    },
+    setItem(key: string, value: string) {
+      entries.set(key, value);
+    },
+  };
+}
 
 const SUMMARY = {
   last_sample_ts: 1, total: 1,
@@ -28,6 +53,11 @@ const HOST_DETAIL = {
 };
 
 beforeEach(() => {
+  Object.defineProperty(window, "localStorage", {
+    configurable: true,
+    value: createMemoryStorage(),
+  });
+  window.localStorage.clear();
   server.use(http.get("/api/summary", () => HttpResponse.json(SUMMARY)));
 });
 
@@ -40,6 +70,26 @@ test("renders header, kpi, timeline, sessions", async () => {
     expect(screen.getByTestId("state-timeline")).toBeInTheDocument();
     expect(screen.getByTestId("session-row-0")).toHaveAttribute("data-alive", "true");
   });
+});
+
+test("shows inline local TagEditor and does not render backend-only tags", async () => {
+  addTag("调试中");
+  setHostTags(1, ["调试中"]);
+  server.use(
+    http.get("/api/hosts/1", () =>
+      HttpResponse.json({
+        ...HOST_DETAIL,
+        host: { ...HOST_DETAIL.host, id: 1, tags: ["backend-only"] },
+      }),
+    ),
+  );
+
+  renderWithProviders(<App />, { route: "/hosts/1" });
+
+  expect(await screen.findByTestId("tag-editor")).toBeInTheDocument();
+  expect(screen.getByLabelText("调试中")).toBeChecked();
+  expect(screen.getByTestId("host-header-meta")).toHaveTextContent("#调试中");
+  expect(screen.queryByText("#backend-only")).not.toBeInTheDocument();
 });
 
 test("Sample Now triggers POST and refetches", async () => {
