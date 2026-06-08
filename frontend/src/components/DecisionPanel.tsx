@@ -62,7 +62,7 @@ export function DecisionPanel({ reasons, state }: Props) {
             {result && result.kind === "result" ? result.stateLabel : STATE_INFO[state].label}
           </span>
           <span className="text-[15px] font-semibold text-fg">
-            {result && result.kind === "result" ? result.headline : `${state} · 无可用判定细节`}
+            {result && result.kind === "result" ? result.headline : "无可用判定细节"}
           </span>
         </div>
         <div className="text-[13px] text-fg-muted leading-relaxed">

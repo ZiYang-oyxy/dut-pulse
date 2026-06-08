@@ -38,11 +38,19 @@ const COLS: Col[] = [
     label: "离开时长",
     key: "min_idle_sec",
     align: "right",
-    hint: "该主机最活跃 ssh 会话距上次键盘输入的时长。取自远端 w 命令的 IDLE 列(Linux 内核以 /dev/pts/N 的 atime 计时)。状态判定还会综合 tmux、后台进程等证据,不只看这一列。",
+    hint: `最活跃 ssh 会话距上次键盘输入的时长。
+
+取数:远端 w 命令的 IDLE 列(内核以 /dev/pts/N 的 atime 计时)。
+
+注意:状态判定还会综合 tmux、后台进程等证据,不只看这一列。`,
   },
   {
     label: "活跃来源",
-    hint: "当前最活跃 pts 用户 user@ip(≥2 人时附 ×N)。状态为「在用」但此列为 — 时,说明判定靠的是 tmux/screen 会话、终端前台进程或后台用户进程,而不是实时键盘活动 —— 详情见主机页判定依据。",
+    hint: `当前最活跃的 pts 用户 user@ip(≥2 人时附 ×N)。
+
+状态为「在用」但此列为 — 时,说明判定靠的是 tmux/screen 会话、终端前台进程或后台用户进程,而不是实时键盘活动。
+
+详情见主机页的判定依据。`,
   },
   { label: "类型" },
   { label: "分组" },
@@ -50,13 +58,26 @@ const COLS: Col[] = [
   {
     label: "C/M/D",
     className: "w-20",
-    hint: "三根纵向柱依次为 CPU、内存(M)、磁盘(D)的占用率(%)。柱高 = 百分比;阈值染色:橙=warn、红=danger(CPU 70/90,内存 80/92,磁盘 80/90)。鼠标悬停柱子可见具体数值。",
+    hint: `三根纵向柱依次为 CPU、内存(M)、磁盘(D)的占用率(%),柱高 = 百分比。
+
+阈值染色:橙 = warn、红 = danger
+  CPU    70 / 90
+  内存   80 / 92
+  磁盘   80 / 90
+
+鼠标悬停柱子可见具体数值。`,
   },
   { label: "空置率", key: "vacancy_rate", align: "right" },
   {
     label: "重启 / 活跃 / 登录",
     className: "w-64",
-    hint: `本列三段对称布局,中轴为时间(按当前窗口分桶):\n\n  上  重启  该时段内机器重启的次数\n  中  活跃  该时段内机器的占用状态\n  下  登录  该时段内 SSH 登录的次数\n\n数据来自 DUT 的 wtmp(last -F)与实时 who/w。具体次数请悬停在对应格子上查看。`,
+    hint: `三段对称布局,中轴为时间(按当前窗口分桶):
+
+  上  重启  该时段内机器重启的次数
+  中  活跃  该时段内机器的占用状态
+  下  登录  该时段内 SSH 登录的次数
+
+数据来自 DUT 的 wtmp(last -F)与实时 who/w。具体次数请悬停在对应格子上查看。`,
   },
 ];
 
@@ -143,7 +164,7 @@ function HintIcon({ hint, testId, alignRight }: { hint: string; testId: string; 
             }}
             className="z-[100] w-72 rounded-lg border border-border bg-surface-2 px-3 py-2
                        text-[11px] font-normal normal-case tracking-normal leading-relaxed
-                       whitespace-normal break-words text-fg shadow-panel pointer-events-none"
+                       whitespace-pre-line break-words text-fg shadow-panel pointer-events-none"
           >
             {hint}
           </span>,
@@ -303,24 +324,22 @@ export function HostTable({ hosts, loading = false }: Props) {
                   data-testid={sortable ? `col-sort-${c.key}` : undefined}
                   data-sort-state={active ? cur.sortDir : sortable ? "none" : undefined}
                   onClick={sortable ? () => clickSort(c.key as SortKey) : undefined}
-                  className={`px-3 py-2 font-mono text-[10px] uppercase tracking-[0.18em] text-fg-subtle font-semibold ${
+                  className={`px-3 py-2 align-middle font-mono text-[10px] uppercase tracking-[0.18em] text-fg-subtle font-semibold ${
                     c.align === "right" ? "text-right" : "text-left"
                   } ${c.className ?? ""} ${
                     sortable ? "cursor-pointer select-none hover:text-fg" : ""
                   }`}
                   aria-sort={active ? (cur.sortDir === "desc" ? "descending" : "ascending") : undefined}
                 >
-                  <span className={`inline-flex items-center gap-1 leading-none min-h-[12px] ${c.align === "right" ? "flex-row-reverse" : ""}`}>
-                    <span className="inline-flex items-center gap-1 leading-none">
-                      <span className="leading-none">{c.label}</span>
-                      {c.hint && (
-                        <HintIcon
-                          hint={c.hint}
-                          testId={`col-hint-${c.key ?? c.label}`}
-                          alignRight={c.align === "right"}
-                        />
-                      )}
-                    </span>
+                  <span className={`flex items-center gap-1 h-4 ${c.align === "right" ? "flex-row-reverse" : ""}`}>
+                    <span className="leading-none">{c.label}</span>
+                    {c.hint && (
+                      <HintIcon
+                        hint={c.hint}
+                        testId={`col-hint-${c.key ?? c.label}`}
+                        alignRight={c.align === "right"}
+                      />
+                    )}
                     {SortIcon && <Icon as={SortIcon} size={12} className={`shrink-0 ${active ? "text-fg" : "text-fg-subtle"}`} aria-hidden="true" />}
                   </span>
                 </th>
