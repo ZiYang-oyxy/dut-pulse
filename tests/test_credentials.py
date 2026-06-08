@@ -67,3 +67,14 @@ def test_redact_error_removes_spaced_and_colon_credential_values() -> None:
     assert "hunter2" not in redacted
     assert "letmein" not in redacted
     assert "abc" not in redacted
+
+
+def test_redact_error_removes_quoted_secret_values_with_spaces() -> None:
+    message = "sshpass -p 'open sesame' ssh host password='hunter two' passwd=\"let me in\""
+
+    redacted = redact_error(message)
+
+    assert redacted == "sshpass -p *** ssh host password=*** passwd=***"
+    assert "open sesame" not in redacted
+    assert "hunter two" not in redacted
+    assert "let me in" not in redacted
