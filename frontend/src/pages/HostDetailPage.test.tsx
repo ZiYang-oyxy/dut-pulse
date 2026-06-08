@@ -73,6 +73,7 @@ test("renders header, kpi, timeline, sessions", async () => {
 });
 
 test("shows inline local TagEditor and does not render backend-only tags", async () => {
+  const user = userEvent.setup();
   addTag("调试中");
   setHostTags(1, ["调试中"]);
   server.use(
@@ -86,10 +87,15 @@ test("shows inline local TagEditor and does not render backend-only tags", async
 
   renderWithProviders(<App />, { route: "/hosts/1" });
 
-  expect(await screen.findByTestId("tag-editor")).toBeInTheDocument();
-  expect(screen.getByLabelText("调试中")).toBeChecked();
+  // 本地标签覆盖后端 tags：meta 行直接展示 #调试中,不展示 backend-only
+  await screen.findByTestId("host-header-meta");
   expect(screen.getByTestId("host-header-meta")).toHaveTextContent("#调试中");
   expect(screen.queryByText("#backend-only")).not.toBeInTheDocument();
+
+  // 编辑入口存在；点开后 popover 出现,且 catalog 中的"调试中"已被勾选
+  await user.click(screen.getByTestId("tag-edit-1"));
+  expect(await screen.findByTestId("tag-editor")).toBeInTheDocument();
+  expect(screen.getByLabelText("调试中")).toBeChecked();
 });
 
 test("updates page tag display immediately when editing local tags", async () => {
@@ -106,10 +112,14 @@ test("updates page tag display immediately when editing local tags", async () =>
 
   renderWithProviders(<App />, { route: "/hosts/1" });
 
-  await screen.findByTestId("tag-editor");
-  expect(screen.getByLabelText("调试中")).not.toBeChecked();
+  await screen.findByTestId("host-header-meta");
+  // 初始未勾选；meta 行无 #调试中
   expect(screen.getByTestId("host-header-meta")).not.toHaveTextContent("#调试中");
 
+  // 打开编辑器 → 勾选 → meta 行立即反映
+  await user.click(screen.getByTestId("tag-edit-1"));
+  await screen.findByTestId("tag-editor");
+  expect(screen.getByLabelText("调试中")).not.toBeChecked();
   await user.click(screen.getByLabelText("调试中"));
 
   await waitFor(() => {

@@ -1,9 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Copy, RefreshCw } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Copy, Pencil, RefreshCw } from "lucide-react";
 import type { HostInfo } from "../types";
 import { ApiError, sampleNow } from "../lib/api";
 import { Button } from "./ui/Button";
+import { Icon } from "./ui/Icon";
 import { StateBadge } from "./ui/StateBadge";
+import { TagEditor } from "./TagEditor";
 import { useToast } from "./ui/Toast";
 
 interface Props {
@@ -36,6 +39,55 @@ async function copyText(text: string): Promise<void> {
   }
 }
 
+// 内联标签编辑入口：紧跟在 host meta 行的标签 chip 之后,点击展开 popover。
+// 与列表行 LocalTagsCell 共用 TagEditor —— 详情页不再常驻 TagEditor。
+function TagEditButton({ hostId }: { hostId: number }) {
+  const [editing, setEditing] = useState(false);
+  const wrapRef = useRef<HTMLSpanElement>(null);
+
+  // 与 TagEditor 自己的 click-outside 重叠，但放在外层是为了让 popover 容器随按钮自然定位。
+  // popover 内部已经处理 esc / 外部点击关闭，这里只负责开关。
+  useEffect(() => {
+    if (!editing) return;
+    const onDoc = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setEditing(false);
+      }
+    };
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, [editing]);
+
+  return (
+    <span ref={wrapRef} className="relative inline-flex items-center">
+      <button
+        type="button"
+        data-testid={`tag-edit-${hostId}`}
+        aria-label="编辑标签"
+        onClick={() => setEditing((v) => !v)}
+        className="inline-flex h-6 items-center gap-1 rounded border border-border bg-bg/40 px-1.5
+                   font-mono text-[10px] uppercase tracking-[0.12em] text-fg-subtle transition-colors
+                   hover:border-accent hover:text-accent
+                   focus:outline-none focus-visible:ring-1 focus-visible:ring-accent/50"
+      >
+        <Icon as={Pencil} size={10} />
+        <span>编辑标签</span>
+      </button>
+      {editing && (
+        <span
+          data-testid="tag-editor"
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+          className="absolute left-0 top-full z-[90] mt-1"
+        >
+          <TagEditor hostId={hostId} onClose={() => setEditing(false)} />
+        </span>
+      )}
+    </span>
+  );
+}
+
 export function HostHeader({ host }: Props) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -65,8 +117,7 @@ export function HostHeader({ host }: Props) {
     }
   }
 
-  const hasMeta = host.category || host.group || host.tags.length > 0;
-
+  // 详情页 meta 行始终展示（标签可能为空，但提供编辑入口仍有价值）
   return (
     <div
       data-testid="host-header"
@@ -82,37 +133,38 @@ export function HostHeader({ host }: Props) {
         <div className="mt-2 font-mono text-[13px] text-fg-muted truncate">
           {host.ssh_target}
         </div>
-        {hasMeta && (
-          <div
-            data-testid="host-header-meta"
-            className="mt-2 flex flex-wrap items-center gap-1.5"
-          >
-            {host.category && (
-              <span
-                className="inline-block px-1.5 py-0.5 rounded-sm font-mono text-[11px]
-                           bg-surface-2 text-fg-muted"
-              >
-                类型: {host.category}
-              </span>
-            )}
-            {host.group && (
-              <span
-                className="inline-block px-1.5 py-0.5 rounded-sm font-mono text-[11px]
-                           bg-[rgba(108,155,210,.12)] border border-[rgba(108,155,210,.35)] text-[#A8C4E8]"
-              >
-                分组: {host.group}
-              </span>
-            )}
-            {host.tags.map((t) => (
-              <span
-                key={t}
-                className="font-mono text-[10px] text-fg-muted px-1 py-px rounded-sm bg-surface-2"
-              >
-                #{t}
-              </span>
-            ))}
-          </div>
-        )}
+        <div
+          data-testid="host-header-meta"
+          className="mt-2 flex flex-wrap items-center gap-1.5"
+        >
+          {host.category && (
+            <span
+              className="inline-block px-1.5 py-0.5 rounded-sm font-mono text-[11px]
+                         bg-surface-2 text-fg-muted"
+            >
+              类型: {host.category}
+            </span>
+          )}
+          {host.group && (
+            <span
+              className="inline-block px-1.5 py-0.5 rounded-sm font-mono text-[11px]
+                         bg-[rgba(108,155,210,.12)] border border-[rgba(108,155,210,.35)] text-[#A8C4E8]"
+            >
+              分组: {host.group}
+            </span>
+          )}
+          {host.tags.map((t) => (
+            <span
+              key={t}
+              className="font-mono text-[10px] px-1 py-px rounded-sm
+                         bg-[rgba(224,184,112,.10)] border border-[rgba(224,184,112,.35)] text-[#E0B870]"
+            >
+              <span className="text-accent">#</span>
+              {t}
+            </span>
+          ))}
+          <TagEditButton hostId={host.id} />
+        </div>
         {host.notes && (
           <div className="mt-3 border-l-2 border-border pl-3 text-sm text-fg-muted">
             {host.notes}

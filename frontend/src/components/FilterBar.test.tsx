@@ -209,15 +209,19 @@ describe("FilterBar", () => {
     expect(search).not.toMatch(/category=GPU/);
   });
 
-  it("删除候选标签前确认并移出目录", () => {
+  it("删除候选标签需要二次确认（内联），第二次点击才生效", () => {
     addTag("调试中");
-    vi.spyOn(window, "confirm").mockReturnValue(true);
 
     renderBar();
     fireEvent.click(screen.getByRole("button", { name: "tags" }));
-    fireEvent.click(screen.getByTestId("tag-remove-调试中"));
 
-    expect(window.confirm).toHaveBeenCalled();
+    // 第一次点 ✕ → 进入"确认?"态,catalog 还在
+    fireEvent.click(screen.getByTestId("tag-remove-调试中"));
+    expect(loadTagCatalog()).toEqual(["调试中"]);
+    expect(screen.getByTestId("tag-remove-调试中")).toHaveTextContent("确认");
+
+    // 再点一次同一按钮 → 真删
+    fireEvent.click(screen.getByTestId("tag-remove-调试中"));
     expect(loadTagCatalog()).toEqual([]);
   });
 

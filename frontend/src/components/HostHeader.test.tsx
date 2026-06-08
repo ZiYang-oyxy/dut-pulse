@@ -37,9 +37,13 @@ describe("HostHeader", () => {
     vi.restoreAllMocks();
   });
 
-  it("三字段全空 → meta 行不渲染", () => {
+  it("三字段全空 → meta 行仍渲染（保留编辑标签入口），但不含 chip", () => {
     render(withQuery(<HostHeader host={makeHost()} />));
-    expect(screen.queryByTestId("host-header-meta")).toBeNull();
+    const meta = screen.getByTestId("host-header-meta");
+    // 编辑入口始终在
+    expect(screen.getByTestId("tag-edit-1")).toBeInTheDocument();
+    // 没有 chip 文本
+    expect(meta.textContent).not.toMatch(/类型|分组|#/);
   });
 
   it("有 category 时 chip 渲染", () => {

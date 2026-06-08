@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Check, ChevronDown, RefreshCw, Search, X } from "lucide-react";
+import { Check, ChevronDown, Plus, RefreshCw, Search, X } from "lucide-react";
 import type { ComponentType } from "react";
 import type { LucideProps } from "lucide-react";
 import type { State, Window } from "../types";
@@ -18,10 +18,10 @@ import {
   addTag,
   getFiltersSnapshot,
   getTagCatalogSnapshot,
-  loadFilters,
   removeTag,
   saveFilters,
   subscribe,
+  TAG_MAX_LEN,
 } from "../lib/localStore";
 import type { StoredFilters } from "../lib/localStore";
 
@@ -167,14 +167,22 @@ function ActiveFilterChips({ cur, localTags, onClear, onClearAll }: ActiveChipsP
 
 interface LocalTagPickerProps {
   value: string[];
-  options: string[];
   onChange: (next: string[]) => void;
 }
 
-function LocalTagPicker({ value, options, onChange }: LocalTagPickerProps) {
+function LocalTagPicker({ value, onChange }: LocalTagPickerProps) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
+  // 内联二次确认：保存"待确认删除"的 tag 名 + 自动复位定时器,与原生 window.confirm 区分。
+  const [pendingDelete, setPendingDelete] = useState<string | null>(null);
+  const pendingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const options = useSyncExternalStore(
+    subscribe,
+    getTagCatalogSnapshot,
+    getTagCatalogSnapshot,
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -182,30 +190,55 @@ function LocalTagPicker({ value, options, onChange }: LocalTagPickerProps) {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setOpen(false);
         setDraft("");
+        clearPendingDelete();
       }
     };
     document.addEventListener("mousedown", onDoc);
     return () => document.removeEventListener("mousedown", onDoc);
   }, [open]);
 
+  // 关闭面板时清掉定时器,防止 unmount 后回调触发 setState
+  useEffect(() => {
+    return () => {
+      if (pendingTimerRef.current) clearTimeout(pendingTimerRef.current);
+    };
+  }, []);
+
+  function clearPendingDelete() {
+    if (pendingTimerRef.current) {
+      clearTimeout(pendingTimerRef.current);
+      pendingTimerRef.current = null;
+    }
+    setPendingDelete(null);
+  }
+
   function toggle(tag: string) {
     onChange(value.includes(tag) ? value.filter((item) => item !== tag) : [...value, tag]);
   }
 
   function commitDraft() {
-    const next = draft.trim();
+    const next = draft.trim().slice(0, TAG_MAX_LEN);
     if (!next) return;
     addTag(next);
     setDraft("");
+    inputRef.current?.focus();
   }
 
-  function deleteTag(tag: string) {
-    if (!window.confirm(`删除标签 ${tag}?`)) return;
-    removeTag(tag);
+  function requestDelete(tag: string) {
+    // 第一次点 ✕：进入确认态,2.5s 自动复位;再点一次同一个 tag 才真的删
+    if (pendingDelete === tag) {
+      clearPendingDelete();
+      removeTag(tag);
+      return;
+    }
+    if (pendingTimerRef.current) clearTimeout(pendingTimerRef.current);
+    setPendingDelete(tag);
+    pendingTimerRef.current = setTimeout(() => setPendingDelete(null), 2500);
   }
 
   const isAll = value.length === 0;
   const display = isAll ? "全部标签" : value.length === 1 ? value[0] : `已选 ${value.length}`;
+  const canCommit = draft.trim().length > 0;
 
   return (
     <div ref={containerRef} data-testid="multi-select-tags" className="relative flex-1 min-w-[160px]">
@@ -260,6 +293,7 @@ function LocalTagPicker({ value, options, onChange }: LocalTagPickerProps) {
             {options.length > 0 ? (
               options.map((tag) => {
                 const selected = value.includes(tag);
+                const pending = pendingDelete === tag;
                 return (
                   <div
                     key={tag}
@@ -284,14 +318,20 @@ function LocalTagPicker({ value, options, onChange }: LocalTagPickerProps) {
                     <button
                       type="button"
                       data-testid={`tag-remove-${tag}`}
-                      aria-label={`删除标签 ${tag}`}
+                      aria-label={pending ? `确认删除标签 ${tag}` : `删除标签 ${tag}`}
+                      title={pending ? "再点一次确认删除" : "删除"}
                       onClick={(e) => {
                         e.stopPropagation();
-                        deleteTag(tag);
+                        requestDelete(tag);
                       }}
-                      className="px-2 py-1.5 text-fg-subtle hover:text-fg"
+                      className={[
+                        "px-2 py-1.5 transition-colors font-mono text-[11px]",
+                        pending
+                          ? "text-[var(--state-busy)] bg-[rgba(255,85,119,.12)] font-bold"
+                          : "text-fg-subtle hover:text-fg",
+                      ].join(" ")}
                     >
-                      ✕
+                      {pending ? "确认?" : "✕"}
                     </button>
                   </div>
                 );
@@ -300,9 +340,11 @@ function LocalTagPicker({ value, options, onChange }: LocalTagPickerProps) {
               <div className="px-3 py-3 text-xs text-fg-subtle text-center">暂无标签</div>
             )}
           </div>
-          <div className="p-2 border-t border-border shrink-0">
+          <div className="p-2 border-t border-border shrink-0 flex items-center gap-1.5">
             <input
+              ref={inputRef}
               value={draft}
+              maxLength={TAG_MAX_LEN}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
@@ -310,13 +352,24 @@ function LocalTagPicker({ value, options, onChange }: LocalTagPickerProps) {
                   commitDraft();
                 }
               }}
-              onBlur={commitDraft}
               aria-label="新建标签"
               placeholder="+ 新建标签"
-              className="w-full px-2 py-1 text-xs font-mono
+              className="flex-1 min-w-0 px-2 py-1 text-xs font-mono
                          bg-bg text-fg rounded border border-border outline-none
                          focus:border-accent placeholder:text-fg-subtle"
             />
+            <button
+              type="button"
+              aria-label="确认新建"
+              disabled={!canCommit}
+              onClick={commitDraft}
+              className="inline-flex h-6 w-6 items-center justify-center rounded border border-border bg-bg
+                         text-fg-subtle transition-colors
+                         hover:enabled:border-accent hover:enabled:text-accent
+                         disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <Plus size={12} strokeWidth={2.2} />
+            </button>
           </div>
         </div>
       )}
@@ -326,7 +379,6 @@ function LocalTagPicker({ value, options, onChange }: LocalTagPickerProps) {
 
 function filtersWithLocalTags(
   cur: ReturnType<typeof paramsFromSearch>,
-  _previous: StoredFilters | null,
   localTags: string[],
 ): StoredFilters {
   return {
@@ -354,11 +406,6 @@ export function FilterBar({
   const cur = paramsFromSearch(sp, { defaultWindow });
   const { refresh } = useManualRefresh();
   const storedFilters = useSyncExternalStore(subscribe, getFiltersSnapshot, getFiltersSnapshot);
-  const tagCatalog = useSyncExternalStore(
-    subscribe,
-    getTagCatalogSnapshot,
-    getTagCatalogSnapshot,
-  );
   const localTags = storedFilters?.localTags ?? [];
 
   function patch(next: Partial<typeof cur>) {
@@ -367,7 +414,7 @@ export function FilterBar({
 
   function clearKey(k: ChipKey) {
     if (k === "tag") {
-      saveFilters(filtersWithLocalTags(cur, loadFilters(), []));
+      saveFilters(filtersWithLocalTags(cur, []));
       patch({ tag: [] } as Partial<typeof cur>);
     }
     else if (k === "category") patch({ category: [] } as Partial<typeof cur>);
@@ -377,12 +424,12 @@ export function FilterBar({
   }
 
   function clearAll() {
-    saveFilters(filtersWithLocalTags(cur, loadFilters(), []));
+    saveFilters(filtersWithLocalTags(cur, []));
     setSp(new URLSearchParams(), { replace: true });
   }
 
   function setLocalTags(next: string[]) {
-    saveFilters(filtersWithLocalTags(cur, loadFilters(), next));
+    saveFilters(filtersWithLocalTags(cur, next));
   }
 
   const win = cur.window ?? defaultWindow;
@@ -419,7 +466,7 @@ export function FilterBar({
           placeholder="全部分组"
           className="flex-1 min-w-[140px]"
         />
-        <LocalTagPicker value={localTags} options={tagCatalog} onChange={setLocalTags} />
+        <LocalTagPicker value={localTags} onChange={setLocalTags} />
         {!hideState && (
           <MultiSelect
             testId="filter-state"

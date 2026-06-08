@@ -88,19 +88,28 @@ function TagsCell({ tags }: { tags: string[] }) {
       {head.map((t) => (
         <span
           key={t}
-          className="font-mono text-[10px] text-fg-muted px-1 py-px rounded-sm bg-surface-2"
+          className="font-mono text-[10px] px-1 py-px rounded-sm
+                     bg-[rgba(224,184,112,.10)] border border-[rgba(224,184,112,.35)] text-[#E0B870]"
         >
-          #{t}
+          <span className="text-accent">#</span>
+          {t}
         </span>
       ))}
       {overflow > 0 && (
         <span
           data-testid="cell-tags-more"
+          tabIndex={0}
+          aria-label={`还有 ${overflow} 个标签`}
           onMouseEnter={(e) =>
             setAnchor((e.target as HTMLElement).getBoundingClientRect())
           }
           onMouseLeave={() => setAnchor(null)}
-          className="font-mono text-[10px] text-fg-subtle cursor-help"
+          onFocus={(e) =>
+            setAnchor((e.target as HTMLElement).getBoundingClientRect())
+          }
+          onBlur={() => setAnchor(null)}
+          className="font-mono text-[10px] text-fg-subtle cursor-help outline-none
+                     focus-visible:ring-1 focus-visible:ring-accent/50 rounded-sm px-0.5"
         >
           +{overflow}
         </span>
@@ -126,6 +135,7 @@ function LocalTagsCell({ hostId }: { hostId: number }) {
   const [editing, setEditing] = useState(false);
   const hostTags = useSyncExternalStore(subscribe, getHostTagsSnapshot, getHostTagsSnapshot);
   const tags = hostTags[hostId] ?? [];
+  const hasTags = tags.length > 0;
 
   return (
     <span className="relative inline-flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
@@ -138,10 +148,14 @@ function LocalTagsCell({ hostId }: { hostId: number }) {
           e.stopPropagation();
           setEditing(true);
         }}
-        className="inline-flex h-5 w-5 items-center justify-center rounded text-fg-subtle
-                   opacity-0 transition-opacity hover:bg-surface-2 hover:text-fg
-                   group-hover/row:opacity-100 focus:opacity-100 focus:outline-none
-                   focus-visible:ring-1 focus-visible:ring-accent/50"
+        className={[
+          "inline-flex h-5 w-5 items-center justify-center rounded text-fg-subtle",
+          "transition-opacity",
+          hasTags ? "opacity-20" : "opacity-0",
+          "group-hover/row:opacity-100 group-focus-within/row:opacity-100",
+          "hover:bg-surface-2 hover:text-fg",
+          "focus:opacity-100 focus:outline-none focus-visible:ring-1 focus-visible:ring-accent/50",
+        ].join(" ")}
       >
         <Icon as={Pencil} size={12} />
       </button>

@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { ArrowDown, Plus } from "lucide-react";
 import {
   addTag,
   getHostTagsSnapshot,
   getTagCatalogSnapshot,
   setHostTags,
   subscribe,
+  TAG_MAX_LEN,
 } from "../lib/localStore";
 
 interface Props {
@@ -12,26 +14,22 @@ interface Props {
   onClose: () => void;
 }
 
-function subscribeAfterStoreWrite(cb: () => void) {
-  return subscribe(() => {
-    queueMicrotask(cb);
-  });
-}
-
 export function TagEditor({ hostId, onClose }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState("");
   const catalog = useSyncExternalStore(
-    subscribeAfterStoreWrite,
+    subscribe,
     getTagCatalogSnapshot,
     getTagCatalogSnapshot,
   );
   const hostTags = useSyncExternalStore(
-    subscribeAfterStoreWrite,
+    subscribe,
     getHostTagsSnapshot,
     getHostTagsSnapshot,
   );
   const bound = new Set(hostTags[hostId] ?? []);
+  const isEmpty = catalog.length === 0;
 
   useEffect(() => {
     const onMouseDown = (event: MouseEvent) => {
@@ -39,8 +37,15 @@ export function TagEditor({ hostId, onClose }: Props) {
         onClose();
       }
     };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
     document.addEventListener("mousedown", onMouseDown);
-    return () => document.removeEventListener("mousedown", onMouseDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("keydown", onKey);
+    };
   }, [onClose]);
 
   function toggle(name: string) {
@@ -54,7 +59,7 @@ export function TagEditor({ hostId, onClose }: Props) {
   }
 
   function commitDraft() {
-    const tag = draft.trim();
+    const tag = draft.trim().slice(0, TAG_MAX_LEN);
     if (!tag) return;
 
     addTag(tag);
@@ -62,15 +67,18 @@ export function TagEditor({ hostId, onClose }: Props) {
       setHostTags(hostId, [...bound, tag]);
     }
     setDraft("");
+    inputRef.current?.focus();
   }
+
+  const canCommit = draft.trim().length > 0;
 
   return (
     <div
       ref={rootRef}
-      className="w-56 rounded-lg border border-border bg-surface shadow-panel overflow-hidden"
+      className="w-60 rounded-lg border border-border bg-surface shadow-panel overflow-hidden"
     >
       <div className="max-h-56 overflow-y-auto py-1">
-        {catalog.length > 0 ? (
+        {!isEmpty ? (
           catalog.map((tag) => (
             <label
               key={tag}
@@ -86,13 +94,24 @@ export function TagEditor({ hostId, onClose }: Props) {
             </label>
           ))
         ) : (
-          <div className="px-3 py-2 text-xs text-fg-subtle">暂无标签</div>
+          <div className="flex flex-col items-center gap-1 px-3 py-3 text-xs text-fg-subtle">
+            <span>暂无标签</span>
+            <ArrowDown
+              size={14}
+              strokeWidth={1.75}
+              className="text-accent animate-pulse-breath"
+              aria-hidden="true"
+            />
+            <span className="font-mono text-[10px] tracking-wide">在下方新建</span>
+          </div>
         )}
       </div>
-      <div className="border-t border-border p-2">
+      <div className="border-t border-border p-2 flex items-center gap-1.5">
         <input
+          ref={inputRef}
           aria-label="新建标签"
           value={draft}
+          maxLength={TAG_MAX_LEN}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter") {
@@ -101,8 +120,17 @@ export function TagEditor({ hostId, onClose }: Props) {
             }
           }}
           placeholder="+ 新建标签"
-          className="w-full rounded border border-border bg-bg px-2 py-1 text-xs font-mono text-fg outline-none placeholder:text-fg-subtle focus:border-accent"
+          className="flex-1 min-w-0 rounded border border-border bg-bg px-2 py-1 text-xs font-mono text-fg outline-none placeholder:text-fg-subtle focus:border-accent"
         />
+        <button
+          type="button"
+          aria-label="确认新建"
+          disabled={!canCommit}
+          onClick={commitDraft}
+          className="inline-flex h-6 w-6 items-center justify-center rounded border border-border bg-bg text-fg-subtle transition-colors hover:enabled:border-accent hover:enabled:text-accent disabled:opacity-40 disabled:cursor-not-allowed"
+        >
+          <Plus size={12} strokeWidth={2.2} />
+        </button>
       </div>
     </div>
   );

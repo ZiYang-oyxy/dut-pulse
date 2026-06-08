@@ -81,8 +81,14 @@ function writeJSON(key: string, value: unknown) {
   return true;
 }
 
+export const TAG_MAX_LEN = 24;
+
+function clampTag(name: string): string {
+  return name.trim().slice(0, TAG_MAX_LEN);
+}
+
 function normalizeTags(tags: string[]) {
-  return [...new Set(tags.map((tag) => tag.trim()).filter(Boolean))];
+  return [...new Set(tags.map(clampTag).filter(Boolean))];
 }
 
 function sortTags(tags: string[]) {
@@ -165,7 +171,7 @@ export function saveTagCatalog(tags: string[]) {
 }
 
 export function addTag(name: string) {
-  const tag = name.trim();
+  const tag = clampTag(name);
   if (!tag) return;
   const catalog = loadTagCatalog();
   if (catalog.includes(tag)) return;
@@ -173,7 +179,7 @@ export function addTag(name: string) {
 }
 
 export function removeTag(name: string) {
-  const tag = name.trim();
+  const tag = clampTag(name);
   if (!tag) return;
 
   const catalog = loadTagCatalog();
@@ -220,7 +226,26 @@ export function removeTag(name: string) {
   dispatchStoreChanged();
 }
 
+const WATCHED_KEYS = new Set([K_FILTERS, K_HOST_TAGS, K_CATALOG]);
+
 export function subscribe(cb: () => void) {
+  // 同 tab 内通过自定义事件通知
   window.addEventListener(STORE_CHANGED_EVENT, cb);
-  return () => window.removeEventListener(STORE_CHANGED_EVENT, cb);
+  // 跨 tab 通过原生 storage 事件同步（仅监听本应用的三把 key）
+  const onStorage = (event: StorageEvent) => {
+    if (event.key == null) {
+      // localStorage.clear() —— 全量重读
+      clearCaches();
+      cb();
+      return;
+    }
+    if (!WATCHED_KEYS.has(event.key)) return;
+    clearCaches();
+    cb();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => {
+    window.removeEventListener(STORE_CHANGED_EVENT, cb);
+    window.removeEventListener("storage", onStorage);
+  };
 }

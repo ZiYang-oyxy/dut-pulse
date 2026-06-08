@@ -9,7 +9,6 @@ import { HostHeader } from "../components/HostHeader";
 import { KpiGrid } from "../components/KpiGrid";
 import { StateTimeline } from "../components/StateTimeline";
 import { SessionTable } from "../components/SessionTable";
-import { TagEditor } from "../components/TagEditor";
 import { ErrorBanner } from "../components/ui/ErrorBanner";
 import { Skeleton } from "../components/ui/Skeleton";
 
@@ -77,9 +76,6 @@ export default function HostDetailPage() {
       {q.data && (
         <>
           <HostHeader host={{ ...q.data.host, tags: hostTags[q.data.host.id] ?? [] }} />
-          <div data-testid="tag-editor" className="mt-2">
-            <TagEditor hostId={q.data.host.id} onClose={() => {}} />
-          </div>
           <DecisionPanel
             reasons={q.data.reasons ?? []}
             state={q.data.host.state}
