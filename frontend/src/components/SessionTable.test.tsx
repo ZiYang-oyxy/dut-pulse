@@ -31,6 +31,19 @@ test("groups sessions sharing (user,ip) under a fold row", () => {
   expect(screen.getByTestId("session-fold-alice|192.0.2.1")).toHaveAttribute("data-expanded", "true");
 });
 
+test("collapsed session group still exposes a visible summary row", () => {
+  renderWithProviders(<SessionTable sessions={[
+    { user: "root", from_ip: "192.0.2.39", login_ts: 1700000000, logout_ts: null, duration_sec: 60, alive: true },
+    { user: "root", from_ip: "192.0.2.39", login_ts: 1699990000, logout_ts: null, duration_sec: 3600, alive: true },
+  ]} />);
+  const fold = screen.getByTestId("session-fold-root|192.0.2.39");
+  expect(fold).toHaveAttribute("data-expanded", "false");
+  expect(fold).toHaveTextContent("root");
+  expect(fold).toHaveTextContent("192.0.2.39");
+  expect(fold).toHaveTextContent("×2");
+  expect(fold).toHaveTextContent("live ×2");
+});
+
 test("does NOT collapse different users on the same IP (P1-5 regression)", () => {
   renderWithProviders(<SessionTable sessions={[
     { user: "carol", from_ip: "198.51.100.20", login_ts: 1700000000, logout_ts: null, duration_sec: 60, alive: true },

@@ -146,6 +146,7 @@ export function SessionTable({ sessions }: Props) {
                 // 折叠行用第一条作为代表
                 const head = g.rows[0];
                 const headIdx = idx;
+                const aliveCount = g.rows.filter((row) => row.alive).length;
                 out.push(
                   <tr
                     key={`fold-${g.key}`}
@@ -165,14 +166,14 @@ export function SessionTable({ sessions }: Props) {
                       <DurationCell sec={head.duration_sec} idx={headIdx} />
                     </td>
                     <td className="px-3 py-2">
-                      {head.alive ? (
+                      {aliveCount > 0 ? (
                         <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.14em] text-accent">
                           <span
                             className="w-1.5 h-1.5 rounded-full bg-accent"
                             style={{ animation: "pulse-soft 1.6s ease-in-out infinite", boxShadow: "0 0 6px var(--accent)" }}
                             aria-hidden="true"
                           />
-                          live
+                          {aliveCount === 1 ? "live" : `live ×${aliveCount}`}
                         </span>
                       ) : (
                         <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-fg-subtle">
