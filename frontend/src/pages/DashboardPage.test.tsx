@@ -208,6 +208,42 @@ test("header summary reflects local tag filtered hosts", async () => {
   expect(screen.getByTestId("summary-FREE")).toHaveTextContent("1");
 });
 
+test("header summary does not fall back to global summary while local tags are active", async () => {
+  let summaryCalls = 0;
+  saveFilters({ ...BASE_FILTERS, localTags: ["调试中"] });
+  addTag("调试中");
+
+  server.use(
+    http.get("/api/summary", () => {
+      summaryCalls += 1;
+      return HttpResponse.json({
+        last_sample_ts: 1,
+        total: 99,
+        counts: {
+          BUSY: 0,
+          OCCUPIED: 0,
+          IDLE_R: 0,
+          FREE: 99,
+          UNREACH: 0,
+          AUTHFAIL: 0,
+          STALE: 0,
+        },
+      });
+    }),
+    http.get("/api/hosts", () =>
+      HttpResponse.json({ error: "boom", trace_id: "x" }, { status: 500 }),
+    ),
+  );
+
+  renderWithProviders(<App />, { route: "/" });
+
+  await waitFor(() => {
+    expect(screen.getByRole("alert")).toHaveTextContent(/hosts api 500/);
+  });
+  expect(summaryCalls).toBe(0);
+  expect(screen.getByTestId("summary-total")).toHaveTextContent("0");
+});
+
 test("keeps default host query limit when local tag filters are empty", async () => {
   const hostRequestUrls: string[] = [];
   saveFilters({ ...BASE_FILTERS, localTags: [] });

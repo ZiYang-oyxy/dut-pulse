@@ -28,7 +28,9 @@ export function Layout() {
   });
   const summaryHosts = hostsQ.data
     ? filterHostsByLocalTags(hostsQ.data.hosts, localTags, hostTags)
-    : undefined;
+    : localTags.length > 0
+      ? []
+      : undefined;
 
   const isActive = (path: string) =>
     path === "/" ? loc.pathname === "/" : loc.pathname.startsWith(path);
