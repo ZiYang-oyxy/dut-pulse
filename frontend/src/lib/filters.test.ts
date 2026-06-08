@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { hasAnyFilter, mergeFromStore, paramsFromSearch, searchFromParams } from "./filters";
+import {
+  hasAnyFilter,
+  hostQueryParamsFromSearch,
+  mergeFromStore,
+  paramsFromSearch,
+  searchFromParams,
+} from "./filters";
 import type { StoredFilters } from "./localStore";
 
 const baseStored: StoredFilters = {
@@ -36,6 +42,15 @@ describe("paramsFromSearch", () => {
     const p = paramsFromSearch(new URLSearchParams("localTags=x&tag=backend"));
     expect("localTags" in p).toBe(false);
     expect(p.tag).toEqual(["backend"]);
+  });
+});
+
+describe("hostQueryParamsFromSearch", () => {
+  it("drops URL tag filters for host queries", () => {
+    const p = hostQueryParamsFromSearch(new URLSearchParams("tag=backend&category=GPU"));
+
+    expect(p.tag).toEqual([]);
+    expect(p.category).toEqual(["GPU"]);
   });
 });
 

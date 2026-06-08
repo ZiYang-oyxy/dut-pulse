@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { ApiError, getFacets, listHosts } from "../lib/api";
-import { paramsFromSearch } from "../lib/filters";
+import { hostQueryParamsFromSearch } from "../lib/filters";
 import { FilterBar } from "../components/FilterBar";
 import { HostTable } from "../components/HostTable";
 import { ErrorBanner } from "../components/ui/ErrorBanner";
@@ -14,7 +14,7 @@ function toOptions(values: string[]): MultiSelectOption[] {
 
 export default function DashboardPage() {
   const [sp] = useSearchParams();
-  const params = paramsFromSearch(sp);
+  const params = hostQueryParamsFromSearch(sp);
 
   const q = useQuery({
     queryKey: ["hosts", params],

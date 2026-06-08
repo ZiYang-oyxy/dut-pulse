@@ -13,7 +13,10 @@ export function renderWithProviders(
   });
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={[route]}>
+      <MemoryRouter
+        initialEntries={[route]}
+        future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
+      >
         <ToastProvider>{ui}</ToastProvider>
       </MemoryRouter>
     </QueryClientProvider>,

@@ -3,13 +3,13 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Activity, LayoutDashboard, Settings as SettingsIcon } from "lucide-react";
 import { Icon } from "./ui/Icon";
 import { SummaryStrip } from "./SummaryStrip";
-import { paramsFromSearch } from "../lib/filters";
+import { hostQueryParamsFromSearch } from "../lib/filters";
 import { listHosts } from "../lib/api";
 
 export function Layout() {
   const loc = useLocation();
   const [sp] = useSearchParams();
-  const params = paramsFromSearch(sp);
+  const params = hostQueryParamsFromSearch(sp);
   const onDashboard = loc.pathname === "/";
 
   const hostsQ = useQuery({

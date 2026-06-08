@@ -34,6 +34,10 @@ export function paramsFromSearch(
   };
 }
 
+export function hostQueryParamsFromSearch(sp: URLSearchParams): ReturnType<typeof paramsFromSearch> {
+  return { ...paramsFromSearch(sp), tag: [] };
+}
+
 export function searchFromParams(p: ListHostsParams): URLSearchParams {
   const out = new URLSearchParams();
   if (p.category && p.category.length > 0) {
