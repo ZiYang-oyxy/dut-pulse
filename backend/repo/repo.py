@@ -14,6 +14,7 @@ import time
 from importlib import resources
 from typing import Any
 
+from backend.credentials import redact_error
 from backend.models import HostCredential, HostIn, HostOut, HostPatch, SampleIn, SampleRow
 
 
@@ -253,7 +254,7 @@ class PgRepo:
                 WHERE host_id=$1
                 """,
                 host_id,
-                error[:200],
+                redact_error(error),
                 ts,
             )
 

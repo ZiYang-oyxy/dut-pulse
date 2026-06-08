@@ -144,10 +144,17 @@ async def test_host_credentials_crud(pg_repo) -> None:
     assert loaded.last_used_at == 1_700_000_100
     assert loaded.last_error is None
 
-    await repo.mark_credential_error(h.id, "password=*** auth failed", now=1_700_000_200)
+    await repo.mark_credential_error(
+        h.id,
+        "password=emu@123 sshpass -p emu@123 failed",
+        now=1_700_000_200,
+    )
     loaded = await repo.get_host_credential(h.id)
     assert loaded is not None
-    assert loaded.last_error == "password=*** auth failed"
+    assert loaded.last_error is not None
+    assert "emu@123" not in loaded.last_error
+    assert "password=***" in loaded.last_error
+    assert "sshpass -p ***" in loaded.last_error
 
     assert await repo.delete_host_credential(h.id) is True
     assert await repo.delete_host_credential(h.id) is False
