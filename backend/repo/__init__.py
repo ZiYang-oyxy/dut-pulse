@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
-    from backend.models import HostIn, HostOut, HostPatch, SampleIn, SampleRow
+    from backend.models import HostCredential, HostIn, HostOut, HostPatch, SampleIn, SampleRow
 
 
 class Repo(Protocol):
@@ -30,6 +30,23 @@ class Repo(Protocol):
         self, host_id: int, patch: HostPatch, *, now: int | None = None
     ) -> HostOut | None: ...
     async def delete_host(self, host_id: int) -> bool: ...
+
+    # ---------- credentials ----------
+    async def upsert_host_credential(
+        self,
+        host_id: int,
+        *,
+        auth_type: str,
+        username: str,
+        secret_enc: str,
+        now: int | None = None,
+    ) -> HostCredential: ...
+    async def get_host_credential(self, host_id: int) -> HostCredential | None: ...
+    async def delete_host_credential(self, host_id: int) -> bool: ...
+    async def mark_credential_used(self, host_id: int, *, now: int | None = None) -> None: ...
+    async def mark_credential_error(
+        self, host_id: int, error: str, *, now: int | None = None
+    ) -> None: ...
 
     # ---------- samples (write path) ----------
     async def insert_sample(self, host_id: int, s: SampleIn) -> int: ...

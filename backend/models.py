@@ -48,6 +48,33 @@ class HostOut(HostIn):
     updated_at: int
 
 
+class HostCredential(BaseModel):
+    """Encrypted per-host SSH fallback credential."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    host_id: int
+    auth_type: Literal["password"]
+    username: str
+    secret_enc: str
+    created_at: int
+    updated_at: int
+    last_used_at: int | None = None
+    last_error: str | None = None
+
+
+class HostCredentialPublic(BaseModel):
+    """Safe credential metadata for CLI/API output."""
+
+    host_id: int
+    auth_type: Literal["password"]
+    username: str
+    created_at: int
+    updated_at: int
+    last_used_at: int | None = None
+    last_error: str | None = None
+
+
 class SampleRow(BaseModel):
     """A row from the `samples` table."""
 

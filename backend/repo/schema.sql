@@ -140,3 +140,14 @@ CREATE TABLE IF NOT EXISTS host_latest (
   top_user_from TEXT
 );
 
+-- ---------- host_credentials ----------
+CREATE TABLE IF NOT EXISTS host_credentials (
+  host_id      BIGINT PRIMARY KEY REFERENCES hosts(id) ON DELETE CASCADE,
+  auth_type    TEXT NOT NULL CHECK (auth_type IN ('password')),
+  username     TEXT NOT NULL,
+  secret_enc   TEXT NOT NULL,
+  created_at   BIGINT NOT NULL,
+  updated_at   BIGINT NOT NULL,
+  last_used_at BIGINT,
+  last_error   TEXT
+);

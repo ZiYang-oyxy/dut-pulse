@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from backend.models import HostIn, HostPatch, SampleIn
+from backend.models import HostCredentialPublic, HostIn, HostPatch, SampleIn
 from backend.repo import make_repo
 from backend.repo.repo import PgRepo
 
@@ -110,3 +110,45 @@ async def test_full_roundtrip(pg_repo) -> None:
     # ---- delete cascades ----
     assert await repo.delete_host(h.id) is True
     assert (await repo.get_host(h.id)) is None
+
+
+async def test_host_credentials_crud(pg_repo) -> None:
+    repo: PgRepo = pg_repo
+    h = await repo.add_host(HostIn(hostname="emu", ssh_target="root@192.0.2.1"))
+
+    assert "secret_enc" not in HostCredentialPublic.model_fields
+
+    assert await repo.get_host_credential(h.id) is None
+
+    saved = await repo.upsert_host_credential(
+        h.id,
+        auth_type="password",
+        username="root",
+        secret_enc="encrypted-token",
+        now=1_700_000_000,
+    )
+    assert saved.host_id == h.id
+    assert saved.auth_type == "password"
+    assert saved.username == "root"
+    assert saved.secret_enc == "encrypted-token"
+    assert saved.last_used_at is None
+    assert saved.last_error is None
+
+    loaded = await repo.get_host_credential(h.id)
+    assert loaded is not None
+    assert loaded.secret_enc == "encrypted-token"
+
+    await repo.mark_credential_used(h.id, now=1_700_000_100)
+    loaded = await repo.get_host_credential(h.id)
+    assert loaded is not None
+    assert loaded.last_used_at == 1_700_000_100
+    assert loaded.last_error is None
+
+    await repo.mark_credential_error(h.id, "password=*** auth failed", now=1_700_000_200)
+    loaded = await repo.get_host_credential(h.id)
+    assert loaded is not None
+    assert loaded.last_error == "password=*** auth failed"
+
+    assert await repo.delete_host_credential(h.id) is True
+    assert await repo.delete_host_credential(h.id) is False
+    assert await repo.get_host_credential(h.id) is None

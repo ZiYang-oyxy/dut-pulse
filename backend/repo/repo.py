@@ -14,7 +14,7 @@ import time
 from importlib import resources
 from typing import Any
 
-from backend.models import HostIn, HostOut, HostPatch, SampleIn, SampleRow
+from backend.models import HostCredential, HostIn, HostOut, HostPatch, SampleIn, SampleRow
 
 
 def _load_schema() -> str:
@@ -67,6 +67,19 @@ def _row_to_sample(row: Any) -> SampleRow:
         state=row["state"],
         error=row["error"],
         reasons=reasons,
+    )
+
+
+def _row_to_credential(row: Any) -> HostCredential:
+    return HostCredential(
+        host_id=row["host_id"],
+        auth_type=row["auth_type"],
+        username=row["username"],
+        secret_enc=row["secret_enc"],
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+        last_used_at=row["last_used_at"],
+        last_error=row["last_error"],
     )
 
 
@@ -171,6 +184,78 @@ class PgRepo:
             res = await c.execute("DELETE FROM hosts WHERE id=$1", host_id)
         # asyncpg execute 返回如 "DELETE 1"
         return res.endswith(" 1")
+
+    # ---------- credentials ----------
+    async def upsert_host_credential(
+        self,
+        host_id: int,
+        *,
+        auth_type: str,
+        username: str,
+        secret_enc: str,
+        now: int | None = None,
+    ) -> HostCredential:
+        ts = int(now if now is not None else time.time())
+        async with self.pool.acquire() as c:
+            row = await c.fetchrow(
+                """
+                INSERT INTO host_credentials(
+                  host_id, auth_type, username, secret_enc, created_at, updated_at
+                ) VALUES ($1,$2,$3,$4,$5,$5)
+                ON CONFLICT(host_id) DO UPDATE SET
+                  auth_type=EXCLUDED.auth_type,
+                  username=EXCLUDED.username,
+                  secret_enc=EXCLUDED.secret_enc,
+                  updated_at=EXCLUDED.updated_at,
+                  last_error=NULL
+                RETURNING *
+                """,
+                host_id,
+                auth_type,
+                username,
+                secret_enc,
+                ts,
+            )
+        return _row_to_credential(row)
+
+    async def get_host_credential(self, host_id: int) -> HostCredential | None:
+        async with self.pool.acquire() as c:
+            row = await c.fetchrow("SELECT * FROM host_credentials WHERE host_id=$1", host_id)
+        return _row_to_credential(row) if row else None
+
+    async def delete_host_credential(self, host_id: int) -> bool:
+        async with self.pool.acquire() as c:
+            res = await c.execute("DELETE FROM host_credentials WHERE host_id=$1", host_id)
+        return res.endswith(" 1")
+
+    async def mark_credential_used(self, host_id: int, *, now: int | None = None) -> None:
+        ts = int(now if now is not None else time.time())
+        async with self.pool.acquire() as c:
+            await c.execute(
+                """
+                UPDATE host_credentials
+                SET last_used_at=$2, last_error=NULL, updated_at=$2
+                WHERE host_id=$1
+                """,
+                host_id,
+                ts,
+            )
+
+    async def mark_credential_error(
+        self, host_id: int, error: str, *, now: int | None = None
+    ) -> None:
+        ts = int(now if now is not None else time.time())
+        async with self.pool.acquire() as c:
+            await c.execute(
+                """
+                UPDATE host_credentials
+                SET last_error=$2, updated_at=$3
+                WHERE host_id=$1
+                """,
+                host_id,
+                error[:200],
+                ts,
+            )
 
     # ---------- samples ----------
     async def insert_sample(self, host_id: int, s: SampleIn) -> int:
