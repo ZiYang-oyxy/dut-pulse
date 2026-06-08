@@ -203,6 +203,24 @@ describe("FilterBar", () => {
     expect(loadFilters()?.localTags).toEqual([]);
   });
 
+  it("清空全部同时清除 filters.localTags", () => {
+    addTag("调试中");
+    saveFilters({
+      window: "24h",
+      state: [],
+      category: ["GPU"],
+      group: [],
+      localTags: ["调试中"],
+    });
+
+    renderBar("/?category=GPU");
+    expect(screen.getByTestId("active-filters")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("filter-clear"));
+
+    expect(loadFilters()?.localTags).toEqual([]);
+  });
+
   it("ActiveFilterChips 显示中文 label", () => {
     renderBar("/?category=GPU&group=ai&tag=cuda12&tag=v100&q=foo");
     expect(screen.getByTestId("active-category").textContent).toContain("类型");
