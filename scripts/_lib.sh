@@ -33,7 +33,8 @@ curl_health() {
 
 # Render systemd unit with placeholders replaced. Reads DUT_PULSE_DSN from
 # either the environment or REPO/.env.remote (PG_USER/PG_PASSWORD/PG_DB/PG_PORT).
-# Reads DUT_PULSE_SECRET_KEY from the environment, defaulting to empty when unset.
+# Reads DUT_PULSE_SECRET_KEY from the environment or REPO/.env.remote, defaulting
+# to empty when unset.
 # Outputs rendered text to stdout; caller decides what to do (write/diff).
 render_unit() {
     local repo="${1:?repo path required}"
@@ -54,10 +55,19 @@ render_unit() {
     fi
     [[ -n "$dsn" ]] || { echo "[FAIL] DUT_PULSE_DSN not set and .env.remote not found" >&2; return 1; }
 
+    local secret_key="${DUT_PULSE_SECRET_KEY:-}"
+    if [[ -z "$secret_key" ]] && [[ -f "$repo/.env.remote" ]]; then
+        secret_key=$(
+            # shellcheck disable=SC1090
+            source "$repo/.env.remote"
+            printf '%s' "${DUT_PULSE_SECRET_KEY:-}"
+        )
+    fi
+
     # sed 把替换值里的 / 和 & 转义掉
     local dsn_escaped secret_key_escaped
     dsn_escaped=$(printf '%s' "$dsn" | sed 's:/:\\/:g; s:&:\\&:g')
-    secret_key_escaped=$(printf '%s' "${DUT_PULSE_SECRET_KEY:-}" | sed 's:/:\\/:g; s:&:\\&:g')
+    secret_key_escaped=$(printf '%s' "$secret_key" | sed 's:/:\\/:g; s:&:\\&:g')
     sed -e "s/__DUT_USER__/${DUT_USER}/g" \
         -e "s/__DUT_PULSE_DSN__/${dsn_escaped}/g" \
         -e "s/__DUT_PULSE_SECRET_KEY__/${secret_key_escaped}/g" \
