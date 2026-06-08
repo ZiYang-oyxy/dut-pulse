@@ -32,6 +32,16 @@ class SshExecutor(Protocol):
         jump_target: str | None = None,
     ) -> SshResult: ...
 
+    async def run_with_password(
+        self,
+        target: str,
+        command: str,
+        *,
+        password: str,
+        timeout: float,
+        jump_target: str | None = None,
+    ) -> SshResult: ...
+
 
 class FakeSshExecutor:
     """Test double — return preset responses keyed by target.
@@ -55,13 +65,16 @@ class FakeSshExecutor:
         self,
         responses: dict[object, object] | None = None,
         *,
+        password_responses: dict[object, object] | None = None,
         delay: float = 0.0,
         concurrency_observer: list[int] | None = None,
     ) -> None:
         self.responses = responses or {}
+        self.password_responses = password_responses or {}
         self.delay = delay
         self.concurrency_observer = concurrency_observer
         self.calls: list[tuple[str, str, float, str | None]] = []
+        self.password_calls: list[tuple[str, str, str, float, str | None]] = []
 
     async def run(
         self,
@@ -95,6 +108,31 @@ class FakeSshExecutor:
         finally:
             if self.concurrency_observer is not None:
                 self.concurrency_observer.pop()
+
+    async def run_with_password(
+        self,
+        target: str,
+        command: str,
+        *,
+        password: str,
+        timeout: float,
+        jump_target: str | None = None,
+    ) -> SshResult:
+        self.password_calls.append((target, command, "***", timeout, jump_target))
+        if self.delay:
+            await asyncio.sleep(self.delay)
+        key = (target, jump_target, password)
+        if key not in self.password_responses:
+            raise PermissionError("password auth failed")
+        preset = self.password_responses[key]
+        if isinstance(preset, BaseException):
+            raise preset
+        if len(preset) == 2:  # type: ignore[arg-type]
+            stdout, code = preset  # type: ignore[misc]
+            stderr = ""
+        else:
+            stdout, code, stderr = preset  # type: ignore[misc]
+        return SshResult(stdout=stdout, stderr=stderr, exit_code=int(code))
 
 
 _TARGET_RE: Final[re.Pattern[str]] = re.compile(
@@ -177,6 +215,39 @@ class AsyncSshExecutor:
         import asyncssh
 
         dut_kwargs = self._connect_kwargs(target, timeout)
+        if jump_target is None:
+            async with asyncssh.connect(**dut_kwargs) as conn:
+                res = await asyncio.wait_for(conn.run(command, check=False), timeout=timeout)
+                return SshResult(
+                    stdout=res.stdout or "",
+                    stderr=res.stderr or "",
+                    exit_code=int(res.exit_status if res.exit_status is not None else -1),
+                )
+        jump_kwargs = self._connect_kwargs(jump_target, timeout)
+        async with asyncssh.connect(**jump_kwargs) as jump_conn:
+            dut_kwargs["tunnel"] = jump_conn
+            async with asyncssh.connect(**dut_kwargs) as conn:
+                res = await asyncio.wait_for(conn.run(command, check=False), timeout=timeout)
+                return SshResult(
+                    stdout=res.stdout or "",
+                    stderr=res.stderr or "",
+                    exit_code=int(res.exit_status if res.exit_status is not None else -1),
+                )
+
+    async def run_with_password(
+        self,
+        target: str,
+        command: str,
+        *,
+        password: str,
+        timeout: float,
+        jump_target: str | None = None,
+    ) -> SshResult:
+        import asyncssh
+
+        dut_kwargs = self._connect_kwargs(target, timeout)
+        dut_kwargs["password"] = password
+        dut_kwargs["client_keys"] = []
         if jump_target is None:
             async with asyncssh.connect(**dut_kwargs) as conn:
                 res = await asyncio.wait_for(conn.run(command, check=False), timeout=timeout)
