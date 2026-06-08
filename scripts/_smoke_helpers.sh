@@ -61,8 +61,11 @@ check_4_heatmap_has_transitions() {
     found=$(curl -sf "$BASE/api/hosts?window=24h" | .venv/bin/python -c '
 import json, sys
 data = json.load(sys.stdin)
+def dom(b):
+    # 桶可能是 "NONE" / 状态字符串 / {dom, dist}
+    return b["dom"] if isinstance(b, dict) else b
 for h in data["hosts"]:
-    states = {b for b in h.get("heatmap", []) if b != "NONE"}
+    states = {dom(b) for b in h.get("heatmap", []) if dom(b) != "NONE"}
     if len(states) >= 2:
         print(h["hostname"]); break
 ')

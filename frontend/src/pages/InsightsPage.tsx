@@ -106,7 +106,7 @@ export default function InsightsPage() {
   return (
     <div data-testid="page-insights" className="space-y-3 sm:space-y-4">
       <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
-        <h2 className="text-xl font-semibold">复盘视图</h2>
+        <h2 className="text-xl font-semibold">统计视图</h2>
         <span className="text-fg-muted text-xs">
           多视角看池子的负载、节律、趋势与重度使用者
         </span>

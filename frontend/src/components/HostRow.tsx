@@ -228,7 +228,16 @@ export const HostRow = memo(function HostRow({ host, window: win, loginMax, rebo
           <Heatbar
             testId={`heatbar-${host.id}`}
             buckets={host.heatmap}
-            onCellEnter={(rect, idx, state) =>
+            onCellEnter={(rect, idx, state, dist) => {
+              // 多状态桶:按 count 降序展开 top-4,主行同时改为 "{dom} N 次 / 共 M"
+              // 让用户先看见代表色占比;单状态桶维持旧行为(只显示状态名)。
+              const distEntries = dist
+                ? (Object.entries(dist) as [State, number][])
+                    .filter(([, n]) => n > 0)
+                    .sort((a, b) => b[1] - a[1])
+                : [];
+              const total = distEntries.reduce((s, [, n]) => s + n, 0);
+              const showDist = distEntries.length >= 2;
               show(
                 rect,
                 <span className="flex flex-col gap-0.5">
@@ -243,10 +252,30 @@ export const HostRow = memo(function HostRow({ host, window: win, loginMax, rebo
                       />
                     )}
                     <span className="text-fg">{bucketStateName(state)}</span>
+                    {showDist && (
+                      <span className="text-fg-subtle">· 共 {total} 采样</span>
+                    )}
                   </span>
+                  {showDist && (
+                    <span className="flex flex-col gap-0.5 mt-0.5 pl-3 border-l border-border/50">
+                      {distEntries.slice(0, 4).map(([s, n]) => (
+                        <span key={s} className="flex items-center gap-1.5">
+                          {bucketDot(s) && (
+                            <span
+                              className={`inline-block h-1.5 w-1.5 rounded-full ${bucketDot(s)}`}
+                            />
+                          )}
+                          <span className="text-fg">{bucketStateName(s)}</span>
+                          <span className="text-fg-subtle">
+                            {n} 次 · {Math.round((n / total) * 100)}%
+                          </span>
+                        </span>
+                      ))}
+                    </span>
+                  )}
                 </span>,
-              )
-            }
+              );
+            }}
             onCellLeave={hide}
           />
           <FreqBar

@@ -88,4 +88,40 @@ describe("HostRow 三层布局", () => {
     wrap(noReboot);
     expect(screen.queryByTestId("freqbar-reboot-1")).toBeNull();
   });
+
+  it("hover 混合状态桶显示 dist 分布(占用 / 在用 / 空闲)", async () => {
+    const user = userEvent.setup();
+    const mixed: HostListItem = {
+      ...HOST,
+      heatmap: [
+        "FREE",
+        // 中间桶混合多状态:BUSY 6 + FREE 4
+        { dom: "BUSY", dist: { BUSY: 6, FREE: 4 } },
+        "FREE",
+      ],
+    };
+    wrap(mixed);
+    const cells = screen
+      .getByTestId("heatbar-1")
+      .querySelectorAll("[data-testid^='heatbar-1-cell-']");
+    expect(cells.length).toBe(3);
+    await user.hover(cells[1] as HTMLElement);
+    // 主行展示 dom + 总采样
+    expect(await screen.findByText(/共 10 采样/)).toBeInTheDocument();
+    // 分布块展示两条:占用 6 次 60% / 空闲 4 次 40%
+    expect(screen.getByText(/6 次.*60%/)).toBeInTheDocument();
+    expect(screen.getByText(/4 次.*40%/)).toBeInTheDocument();
+  });
+
+  it("hover 单状态桶 tooltip 不带 dist 块", async () => {
+    const user = userEvent.setup();
+    wrap(HOST);
+    const cells = screen
+      .getByTestId("heatbar-1")
+      .querySelectorAll("[data-testid^='heatbar-1-cell-']");
+    await user.hover(cells[0] as HTMLElement);
+    // 等 tooltip 出来(主行有 "活跃" 文案);此时应不含 "共 N 采样"
+    await screen.findByText("活跃");
+    expect(screen.queryByText(/共 \d+ 采样/)).toBeNull();
+  });
 });

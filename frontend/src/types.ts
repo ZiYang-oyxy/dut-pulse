@@ -1,6 +1,14 @@
 export type State = "BUSY" | "OCCUPIED" | "IDLE_R" | "FREE" | "UNREACH" | "AUTHFAIL";
 export type Window = "24h" | "7d" | "30d";
 
+// 单桶代表色:
+// - "NONE" / 单状态字符串:桶内只观察到一种状态(或无样本),后端直接返字符串
+// - 对象形态:桶内多状态共存,dom 是按 PRIORITY 选出的代表色,dist 是 state→count
+export type HeatmapBucket =
+  | "NONE"
+  | State
+  | { dom: State; dist: Partial<Record<State, number>> };
+
 export interface SummaryCounts {
   BUSY: number;
   OCCUPIED: number;
@@ -42,7 +50,7 @@ export interface HostListItem {
   state: State;
   stale: boolean;
   current: HostCurrent;
-  heatmap: string[];
+  heatmap: HeatmapBucket[];
   vacancy_rate: number | null;
   login_heatmap: number[];
   reboot_heatmap?: number[];

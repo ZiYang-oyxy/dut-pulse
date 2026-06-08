@@ -216,17 +216,17 @@ describe("HostTable", () => {
       expect(screen.queryByTestId("freqbar-login-1")).toBeNull();
     });
 
-    it("FreqBar drops gap when many buckets (7d=84)", () => {
-      // 桶多时固定 2px 间隙会吃光宽度把 cell 压成 0 宽 → 用 gap-0 连续排布
-      const few = makeHost(1, "few", 1);
-      few.login_heatmap = Array(24).fill(0);
-      const { unmount } = render(<HostTable hosts={[few]} />, { wrapper: withRouter() });
+    it("FreqBar 在 24h/7d/30d 桶数下都保留 2px gap,与同行 Heatbar 视觉对齐", () => {
+      // 桶过多(>96)时才退化为 gap-0,避免 cell 被压成 0 宽
+      const win7d = makeHost(1, "w7d", 1);
+      win7d.login_heatmap = Array(84).fill(0);
+      const { unmount } = render(<HostTable hosts={[win7d]} />, { wrapper: withRouter() });
       expect(screen.getByTestId("freqbar-login-1").className).toContain("gap-[2px]");
       unmount();
 
-      const many = makeHost(2, "many", 1);
-      many.login_heatmap = Array(84).fill(0);
-      render(<HostTable hosts={[many]} />, { wrapper: withRouter() });
+      const huge = makeHost(2, "huge", 1);
+      huge.login_heatmap = Array(168).fill(0);
+      render(<HostTable hosts={[huge]} />, { wrapper: withRouter() });
       expect(screen.getByTestId("freqbar-login-2").className).toContain("gap-0");
     });
   });

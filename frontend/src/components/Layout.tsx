@@ -89,7 +89,7 @@ export function Layout() {
             className={navCls(isActive("/insights"))}
           >
             <Icon as={BarChart3} size={14} />
-            <span className="hidden sm:inline">复盘</span>
+            <span className="hidden sm:inline">统计</span>
           </Link>
           <Link
             to="/settings"

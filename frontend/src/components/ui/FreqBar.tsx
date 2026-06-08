@@ -28,10 +28,11 @@ interface Props {
  *
  * 不做 Heatbar 的前导 NONE 裁剪：频次无 NONE 概念，0 次桶呈底色即合理。
  *
- * gap 自适应:桶多时(如 7d=168 桶)固定 2px 间隙会吃光整条宽度、把 flex-1 cell 压成
- * 0 宽而"看不见"。故桶数 > GAP_THRESHOLD 时取消间隙、cell 连续排布,保证窄桶仍可见。
+ * gap 自适应:桶过多时(>96)固定 2px 间隙会把 flex-1 cell 压成 0 宽而"看不见",
+ * 此时取消间隙、cell 连续排布。当前 window 桶数最大为 7d=84,落在阈值内,与同行
+ * Heatbar(永远 gap-2px)视觉一致 — 三条 bar 桶宽对齐,不再出现"7d 看着比 24h/30d 实心"的错觉。
  */
-const GAP_THRESHOLD = 48;
+const GAP_THRESHOLD = 96;
 
 export function FreqBar({
   counts,

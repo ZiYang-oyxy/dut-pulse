@@ -177,10 +177,10 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
     @app.get("/api/hosts")
     async def list_hosts(
         window: str = Query("24h"),
-        state: str | None = Query(None),
-        category: str | None = Query(None),
-        group: str | None = Query(None),
-        tag: str | None = Query(None),
+        state: list[str] | None = Query(None),  # noqa: B008
+        category: list[str] | None = Query(None),  # noqa: B008
+        group: list[str] | None = Query(None),  # noqa: B008
+        tag: list[str] | None = Query(None),  # noqa: B008
         q: str | None = Query(None),
         limit: int | None = Query(None),
         offset: int = Query(0),
@@ -200,20 +200,20 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
         args: list[Any] = []
         i = 1
         if state:
-            where.append(f"hl.state = ${i}")
+            where.append(f"hl.state = ANY(${i}::text[])")
             args.append(state)
             i += 1
         if category:
-            where.append(f"h.category = ${i}")
+            where.append(f"h.category = ANY(${i}::text[])")
             args.append(category)
             i += 1
         if group:
-            where.append(f"h.group_name = ${i}")
+            where.append(f"h.group_name = ANY(${i}::text[])")
             args.append(group)
             i += 1
         if tag:
             where.append(f"h.tags @> ${i}::jsonb")
-            args.append(_json.dumps([tag]))
+            args.append(_json.dumps(tag))
             i += 1
         if q:
             where.append(f"(h.hostname ILIKE ${i} OR h.ssh_target ILIKE ${i + 1})")
@@ -242,45 +242,43 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
             )
             host_ids = [r["id"] for r in host_rows]
 
-            # ---- heatmap (state dominant per bucket) ----
-            heatmap: dict[int, list[str]] = {}
+            # ---- heatmap (per-bucket state distribution) ----
+            # 桶内可能跨多个 state(例如 1h 桶内既有 BUSY 也有 FREE 的 sample)。
+            # 返回时:单状态桶 → 字符串(向后兼容旧前端);多状态桶 → {dom, dist}。
+            # dom 仍按 PRIORITY 选最忙的(与历史染色行为一致),dist 是 state→count。
+            heatmap: dict[int, list[Any]] = {}
             login_hm: dict[int, list[int]] = {}
             reboot_hm: dict[int, list[int]] = {}
             if host_ids:
                 PRIORITY = ["BUSY", "IDLE_R", "OCCUPIED", "FREE", "AUTHFAIL", "UNREACH"]
-                prio_case = (
-                    "CASE state "
-                    + " ".join(f"WHEN '{s}' THEN {idx}" for idx, s in enumerate(PRIORITY))
-                    + f" ELSE {len(PRIORITY)} END"
-                )
-                hm_sql = f"""
-                    WITH agg AS (
-                      SELECT host_id,
-                             (($1 - ts) / $2)::int AS bucket_idx,
-                             state,
-                             {prio_case} AS prio
-                      FROM samples
-                      WHERE host_id = ANY($3::bigint[])
-                        AND ts >= $4 AND ts < $5
-                      GROUP BY host_id, bucket_idx, state
-                    ),
-                    ranked AS (
-                      SELECT host_id, bucket_idx, state,
-                             ROW_NUMBER() OVER (PARTITION BY host_id, bucket_idx ORDER BY prio ASC) AS rn
-                      FROM agg
-                    )
-                    SELECT host_id, bucket_idx, state FROM ranked WHERE rn=1
+                prio_idx = {s: i for i, s in enumerate(PRIORITY)}
+                hm_sql = """
+                    SELECT host_id,
+                           (($1 - ts) / $2)::int AS bucket_idx,
+                           state,
+                           COUNT(*)::int AS n
+                    FROM samples
+                    WHERE host_id = ANY($3::bigint[])
+                      AND ts >= $4 AND ts < $5
+                    GROUP BY host_id, bucket_idx, state
                 """
                 hm_rows = await c.fetch(hm_sql, now, bucket_sec, host_ids, window_start, now)
-                best: dict[tuple[int, int], str] = {
-                    (r["host_id"], r["bucket_idx"]): r["state"] for r in hm_rows
-                }
+                # (hid, bidx) → {state: n}
+                dist_map: dict[tuple[int, int], dict[str, int]] = {}
+                for r in hm_rows:
+                    key = (r["host_id"], r["bucket_idx"])
+                    dist_map.setdefault(key, {})[r["state"]] = r["n"]
                 for hid in host_ids:
-                    arr = ["NONE"] * buckets
+                    arr: list[Any] = ["NONE"] * buckets
                     for k in range(buckets):
-                        v = best.get((hid, k))
-                        if v is not None:
-                            arr[k] = v
+                        d = dist_map.get((hid, k))
+                        if not d:
+                            continue
+                        if len(d) == 1:
+                            arr[k] = next(iter(d))
+                        else:
+                            dom = min(d.keys(), key=lambda s: prio_idx.get(s, len(PRIORITY)))
+                            arr[k] = {"dom": dom, "dist": d}
                     arr.reverse()
                     heatmap[hid] = arr
                 # login + reboot
