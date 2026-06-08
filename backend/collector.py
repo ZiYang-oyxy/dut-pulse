@@ -19,7 +19,7 @@ from backend.credentials import CredentialKeyMissing, decrypt_secret, load_secre
 from backend.models import HostOut, SampleIn, State
 from backend.parser import ParsedSample, parse_all
 from backend.repo import Repo
-from backend.ssh_runner import SshExecutor
+from backend.ssh_runner import SshExecutor, parse_target
 from backend.state_engine import decide_state
 
 log = logging.getLogger("dut_pulse.collector")
@@ -65,6 +65,12 @@ def _is_auth_error(e: BaseException) -> bool:
     return any(c.__name__ in _AUTH_ERROR_NAMES for c in type(e).__mro__)
 
 
+def _target_with_username(target: str, username: str) -> str:
+    _, host, port = parse_target(target)
+    suffix = host if port == 22 else f"{host}:{port}"
+    return f"{username}@{suffix}"
+
+
 async def _try_password_fallback(
     host: HostOut,
     executor: SshExecutor,
@@ -79,9 +85,10 @@ async def _try_password_fallback(
 
     try:
         password = decrypt_secret(credential.secret_enc, load_secret_key())
+        fallback_target = _target_with_username(host.ssh_target, credential.username)
         r = await asyncio.wait_for(
             executor.run_with_password(
-                host.ssh_target,
+                fallback_target,
                 AGG_CMD,
                 password=password,
                 timeout=timeout,
@@ -132,9 +139,6 @@ async def _sample_one_inner(
         except TimeoutError:
             reachable = False
             error = f"ssh timeout > {timeout}s"
-        except (ConnectionError, OSError) as e:
-            reachable = False
-            error = f"ssh error: {type(e).__name__}: {e}"
         except Exception as e:  # noqa: BLE001 — collector must never raise
             reachable = False
             # 鉴权失败(密钥/账号问题)区别于网络失联:SSH 通但登录被拒。
@@ -142,6 +146,8 @@ async def _sample_one_inner(
             if _is_auth_error(e):
                 auth_failed = True
                 error = f"ssh auth: {type(e).__name__}: {e}"
+            elif isinstance(e, (ConnectionError, OSError)):
+                error = f"ssh error: {type(e).__name__}: {e}"
             else:
                 error = f"ssh unexpected: {type(e).__name__}: {e}"
         else:

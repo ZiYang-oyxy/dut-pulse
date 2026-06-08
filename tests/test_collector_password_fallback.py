@@ -104,11 +104,11 @@ class MemoryRepo:
             self.credential.last_error = error
 
 
-def _host() -> HostOut:
+def _host(ssh_target: str = "root@lab-free") -> HostOut:
     return HostOut(
         id=1,
         hostname="lab-free",
-        ssh_target="root@lab-free",
+        ssh_target=ssh_target,
         jump_target=None,
         category=None,
         group_name=None,
@@ -120,11 +120,11 @@ def _host() -> HostOut:
     )
 
 
-def _credential(secret: str, key: str) -> HostCredential:
+def _credential(secret: str, key: str, username: str = "root") -> HostCredential:
     return HostCredential(
         host_id=1,
         auth_type="password",
-        username="root",
+        username=username,
         secret_enc=encrypt_secret(secret, key),
         created_at=1,
         updated_at=1,
@@ -147,6 +147,40 @@ async def test_authfail_recovers_with_password_fallback(monkeypatch) -> None:
     assert repo.samples[-1].state == "FREE"
     assert repo.samples[-1].reachable is True
     assert repo.samples[-1].error is None
+    assert repo.used is True
+    assert repo.errors == []
+
+
+async def test_builtin_permission_error_triggers_password_fallback(monkeypatch) -> None:
+    key = Fernet.generate_key().decode()
+    monkeypatch.setenv("DUT_PULSE_SECRET_KEY", key)
+    repo = MemoryRepo(_credential("secret", key))
+    executor = FakeSshExecutor(
+        {"root@lab-free": PermissionError("public key denied")},
+        password_responses={("root@lab-free", None, "secret"): (RAW_FREE, 0)},
+    )
+
+    result = await sample_one(_host(), executor, repo, CONFIG, now=1_700_000_000)
+
+    assert executor.password_calls == [("root@lab-free", AGG_CMD, "***", 3.0, None)]
+    assert result.state == "FREE"
+    assert repo.used is True
+    assert repo.errors == []
+
+
+async def test_password_fallback_uses_credential_username(monkeypatch) -> None:
+    key = Fernet.generate_key().decode()
+    monkeypatch.setenv("DUT_PULSE_SECRET_KEY", key)
+    repo = MemoryRepo(_credential("secret", key, username="user"))
+    executor = FakeSshExecutor(
+        {"root@lab-free": PermissionDenied("public key denied")},
+        password_responses={("user@lab-free", None, "secret"): (RAW_FREE, 0)},
+    )
+
+    result = await sample_one(_host("root@lab-free"), executor, repo, CONFIG, now=1_700_000_000)
+
+    assert executor.password_calls == [("user@lab-free", AGG_CMD, "***", 3.0, None)]
+    assert result.state == "FREE"
     assert repo.used is True
     assert repo.errors == []
 
