@@ -131,24 +131,28 @@ test("does not forward URL tag filters when local tag filters are empty", async 
   expect(hostRequestUrls.every((url) => !new URL(url).searchParams.has("tag"))).toBe(true);
 });
 
-test("raises host query limit when local tag filters are selected", async () => {
+test("omits host query limit when local tag filters are selected", async () => {
   const hostRequestUrls: string[] = [];
   saveFilters({ ...BASE_FILTERS, localTags: ["调试中"] });
+  setHostTags(1, ["调试中"]);
 
   server.use(
     http.get("/api/hosts", ({ request }) => {
       hostRequestUrls.push(request.url);
-      return HttpResponse.json({ hosts: [] });
+      return HttpResponse.json({ hosts: [hostFixture(1, "alpha")] });
     }),
   );
 
-  renderWithProviders(<App />, { route: "/" });
+  renderWithProviders(<App />, { route: "/?state=FREE" });
 
   await waitFor(() => {
-    expect(hostRequestUrls.length).toBeGreaterThan(0);
+    expect(screen.getByText("alpha")).toBeInTheDocument();
   });
-  expect(hostRequestUrls.some((url) => new URL(url).searchParams.get("limit") === "10000"))
-    .toBe(true);
+  const dashboardUrl = hostRequestUrls.find((url) =>
+    new URL(url).searchParams.getAll("state").includes("FREE"),
+  );
+  expect(dashboardUrl).toBeDefined();
+  expect(new URL(dashboardUrl!).searchParams.has("limit")).toBe(false);
 });
 
 test("filters loaded hosts by selected local tags on the client", async () => {
@@ -183,6 +187,25 @@ test("requires every selected local tag to be present on a host", async () => {
     expect(screen.getByText("alpha")).toBeInTheDocument();
   });
   expect(screen.queryByText("bravo")).not.toBeInTheDocument();
+});
+
+test("header summary reflects local tag filtered hosts", async () => {
+  saveFilters({ ...BASE_FILTERS, localTags: ["调试中"] });
+  setHostTags(1, ["调试中"]);
+  setHostTags(2, []);
+
+  server.use(http.get("/api/hosts", () => HttpResponse.json({
+    hosts: [hostFixture(1, "alpha"), hostFixture(2, "bravo")],
+  })));
+
+  renderWithProviders(<App />, { route: "/" });
+
+  await waitFor(() => {
+    expect(screen.getByText("alpha")).toBeInTheDocument();
+  });
+  expect(screen.queryByText("bravo")).not.toBeInTheDocument();
+  expect(screen.getByTestId("summary-total")).toHaveTextContent("1");
+  expect(screen.getByTestId("summary-FREE")).toHaveTextContent("1");
 });
 
 test("keeps default host query limit when local tag filters are empty", async () => {
