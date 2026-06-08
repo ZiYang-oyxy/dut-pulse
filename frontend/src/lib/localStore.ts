@@ -78,7 +78,6 @@ function writeJSON(key: string, value: unknown) {
     warnStorage(`failed to write ${key}`, error);
     return false;
   }
-  dispatchStoreChanged();
   return true;
 }
 
@@ -111,6 +110,7 @@ export function getFiltersSnapshot(): StoredFilters | null {
 export function saveFilters(filters: StoredFilters) {
   if (writeJSON(K_FILTERS, filters)) {
     filtersCache = filters;
+    dispatchStoreChanged();
   }
 }
 
@@ -138,6 +138,7 @@ export function setHostTags(hostId: number, tags: string[]) {
   }
   if (writeJSON(K_HOST_TAGS, hostTags)) {
     hostTagsCache = hostTags;
+    dispatchStoreChanged();
   }
 }
 
@@ -159,6 +160,7 @@ export function saveTagCatalog(tags: string[]) {
   const catalog = sortTags(normalizeTags(tags));
   if (writeJSON(K_CATALOG, catalog)) {
     catalogCache = catalog;
+    dispatchStoreChanged();
   }
 }
 

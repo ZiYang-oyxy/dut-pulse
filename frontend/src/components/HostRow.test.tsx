@@ -1,9 +1,9 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HostRow } from "./HostRow";
-import { addTag, setHostTags } from "../lib/localStore";
+import { addTag, loadHostTags, setHostTags } from "../lib/localStore";
 import type { HostListItem } from "../types";
 
 const HOST: HostListItem = {
@@ -162,6 +162,14 @@ describe("HostRow 三层布局", () => {
     expect(screen.queryByText(/后端的/)).toBeNull();
   });
 
+  it("外部更新本地标签后刷新当前行标签列", async () => {
+    wrap(makeHost({ id: 8, tags: [] }));
+
+    act(() => setHostTags(8, ["a"]));
+
+    expect(await screen.findByTestId("cell-tags")).toHaveTextContent("a");
+  });
+
   it("点击 hover 铅笔打开标签编辑器，关闭后可再次打开", async () => {
     const user = userEvent.setup();
     addTag("调试中");
@@ -187,6 +195,20 @@ describe("HostRow 三层布局", () => {
     await user.click(screen.getByTestId("tag-edit-7"));
     await user.click(screen.getByTestId("tag-editor"));
 
+    expect(onLocationChange).toHaveBeenLastCalledWith("/");
+    expect(onLocationChange).not.toHaveBeenCalledWith("/hosts/7");
+  });
+
+  it("在标签编辑器新建标签按 Enter 不会触发行导航", async () => {
+    const user = userEvent.setup();
+    const onLocationChange = vi.fn();
+    wrapWithNavigationProbe(makeHost({ id: 7 }), onLocationChange);
+
+    await user.click(screen.getByTestId("tag-edit-7"));
+    await user.type(screen.getByRole("textbox", { name: "新建标签" }), "x{enter}");
+
+    expect(loadHostTags()[7]).toEqual(["x"]);
+    expect(screen.getByTestId("tag-editor")).toBeInTheDocument();
     expect(onLocationChange).toHaveBeenLastCalledWith("/");
     expect(onLocationChange).not.toHaveBeenCalledWith("/hosts/7");
   });

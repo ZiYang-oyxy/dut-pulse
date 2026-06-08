@@ -147,6 +147,7 @@ function LocalTagsCell({ hostId }: { hostId: number }) {
           data-testid="tag-editor"
           onMouseDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
           className="absolute left-0 top-full z-[90] mt-1"
         >
           <TagEditor hostId={hostId} onClose={() => setEditing(false)} />

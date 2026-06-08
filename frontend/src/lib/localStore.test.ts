@@ -281,6 +281,18 @@ describe("localStore", () => {
     expect(count).toBe(3);
   });
 
+  test("subscribers see the latest host tags snapshot during notification", () => {
+    let snapshot = getHostTagsSnapshot();
+    const unsubscribe = subscribe(() => {
+      snapshot = getHostTagsSnapshot();
+    });
+
+    setHostTags(7, ["a"]);
+
+    unsubscribe();
+    expect(snapshot[7]).toEqual(["a"]);
+  });
+
   test("exposes snapshot functions matching load functions", () => {
     saveFilters({
       window: "7d",
