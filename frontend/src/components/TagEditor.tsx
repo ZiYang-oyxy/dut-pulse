@@ -75,7 +75,11 @@ export function TagEditor({ hostId, onClose }: Props) {
   return (
     <div
       ref={rootRef}
-      className="w-60 rounded-lg border border-border bg-surface shadow-panel overflow-hidden"
+      className="w-60 rounded-lg border border-border-strong bg-surface-2 shadow-glow overflow-hidden
+                 ring-1 ring-black/30
+                 before:content-[''] before:absolute before:inset-x-0 before:top-0 before:h-px
+                 before:bg-gradient-to-r before:from-transparent before:via-accent/60 before:to-transparent
+                 relative"
     >
       <div className="max-h-56 overflow-y-auto py-1">
         {!isEmpty ? (
