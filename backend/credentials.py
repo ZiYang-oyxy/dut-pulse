@@ -9,7 +9,7 @@ class CredentialKeyMissing(RuntimeError):
 
 
 def load_secret_key() -> str:
-    key = os.environ.get("DUT_PULSE_SECRET_KEY")
+    key = os.environ.get("DUT_PULSE_SECRET_KEY", "").strip()
     if not key:
         raise CredentialKeyMissing("DUT_PULSE_SECRET_KEY not set")
     return key
@@ -30,6 +30,11 @@ def decrypt_secret(secret_enc: str, key: str) -> str:
 
 def redact_error(message: str, limit: int = 200) -> str:
     redacted = message.replace("\n", " | ")
-    redacted = re.sub(r"(sshpass\s+-p\s+)\S+", r"\1***", redacted)
-    redacted = re.sub(r"\b(password|passwd|pw)=\S+", r"\1=***", redacted, flags=re.IGNORECASE)
+    redacted = re.sub(r"(sshpass\s+-p\s+)\S+", r"\1***", redacted, flags=re.IGNORECASE)
+    redacted = re.sub(
+        r"\b(password|passwd|pw)(\s*[:=]\s*)\S+",
+        r"\1\2***",
+        redacted,
+        flags=re.IGNORECASE,
+    )
     return redacted[:limit]
