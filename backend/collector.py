@@ -15,6 +15,7 @@ import traceback
 from dataclasses import dataclass
 from typing import Any
 
+from backend.credentials import CredentialKeyMissing, decrypt_secret, load_secret_key, redact_error
 from backend.models import HostOut, SampleIn, State
 from backend.parser import ParsedSample, parse_all
 from backend.repo import Repo
@@ -64,6 +65,44 @@ def _is_auth_error(e: BaseException) -> bool:
     return any(c.__name__ in _AUTH_ERROR_NAMES for c in type(e).__mro__)
 
 
+async def _try_password_fallback(
+    host: HostOut,
+    executor: SshExecutor,
+    repo: Repo,
+    *,
+    timeout: float,
+    now: int,
+) -> str | None:
+    credential = await repo.get_host_credential(host.id)
+    if credential is None or credential.auth_type != "password":
+        return None
+
+    try:
+        password = decrypt_secret(credential.secret_enc, load_secret_key())
+        r = await asyncio.wait_for(
+            executor.run_with_password(
+                host.ssh_target,
+                AGG_CMD,
+                password=password,
+                timeout=timeout,
+                jump_target=host.jump_target,
+            ),
+            timeout=timeout + 1.0,
+        )
+        if r.exit_code != 0:
+            raise PermissionError(f"exit={r.exit_code}; {_stderr_preview(r.stderr)}")
+    except Exception as e:  # noqa: BLE001 - fallback failure preserves AUTHFAIL sample
+        if isinstance(e, CredentialKeyMissing):
+            msg = str(e)
+        else:
+            msg = f"{type(e).__name__}: {e}"
+        await repo.mark_credential_error(host.id, redact_error(msg), now=now)
+        return None
+
+    await repo.mark_credential_used(host.id, now=now)
+    return r.stdout
+
+
 async def _sample_one_inner(
     host: HostOut,
     executor: SshExecutor,
@@ -110,6 +149,16 @@ async def _sample_one_inner(
                 reachable = False
                 error = f"exit={r.exit_code}; {_stderr_preview(r.stderr)}"
             raw = r.stdout
+
+        if auth_failed:
+            fallback_raw = await _try_password_fallback(
+                host, executor, repo, timeout=timeout, now=ts
+            )
+            if fallback_raw is not None:
+                raw = fallback_raw
+                error = None
+                reachable = True
+                auth_failed = False
 
         try:
             parsed = parse_all(raw)
