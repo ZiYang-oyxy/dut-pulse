@@ -113,6 +113,24 @@ test("does not forward URL tag filters to host queries", async () => {
   expect(hostRequestUrls.every((url) => !new URL(url).searchParams.has("tag"))).toBe(true);
 });
 
+test("does not forward URL tag filters when local tag filters are empty", async () => {
+  const hostRequestUrls: string[] = [];
+  saveFilters({ ...BASE_FILTERS, localTags: [] });
+  server.use(
+    http.get("/api/hosts", ({ request }) => {
+      hostRequestUrls.push(request.url);
+      return HttpResponse.json({ hosts: [] });
+    }),
+  );
+
+  renderWithProviders(<App />, { route: "/?tag=backend" });
+
+  await waitFor(() => {
+    expect(hostRequestUrls.length).toBeGreaterThan(0);
+  });
+  expect(hostRequestUrls.every((url) => !new URL(url).searchParams.has("tag"))).toBe(true);
+});
+
 test("raises host query limit when local tag filters are selected", async () => {
   const hostRequestUrls: string[] = [];
   saveFilters({ ...BASE_FILTERS, localTags: ["调试中"] });
@@ -137,6 +155,23 @@ test("filters loaded hosts by selected local tags on the client", async () => {
   saveFilters({ ...BASE_FILTERS, localTags: ["调试中"] });
   setHostTags(1, ["调试中"]);
   setHostTags(2, []);
+
+  server.use(http.get("/api/hosts", () => HttpResponse.json({
+    hosts: [hostFixture(1, "alpha"), hostFixture(2, "bravo")],
+  })));
+
+  renderWithProviders(<App />, { route: "/" });
+
+  await waitFor(() => {
+    expect(screen.getByText("alpha")).toBeInTheDocument();
+  });
+  expect(screen.queryByText("bravo")).not.toBeInTheDocument();
+});
+
+test("requires every selected local tag to be present on a host", async () => {
+  saveFilters({ ...BASE_FILTERS, localTags: ["调试中", "常用"] });
+  setHostTags(1, ["调试中", "常用"]);
+  setHostTags(2, ["调试中"]);
 
   server.use(http.get("/api/hosts", () => HttpResponse.json({
     hosts: [hostFixture(1, "alpha"), hostFixture(2, "bravo")],
