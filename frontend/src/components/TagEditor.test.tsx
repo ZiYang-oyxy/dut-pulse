@@ -90,4 +90,17 @@ describe("TagEditor", () => {
 
     expect(await screen.findByLabelText("later")).toBeInTheDocument();
   });
+
+  it("reflects external host tag changes", async () => {
+    addTag("later");
+
+    render(<TagEditor hostId={7} onClose={() => {}} />);
+    const checkbox = screen.getByLabelText("later");
+
+    expect(checkbox).not.toBeChecked();
+    setHostTags(7, ["later"]);
+    expect(await screen.findByLabelText("later")).toBeChecked();
+    setHostTags(7, []);
+    expect(await screen.findByLabelText("later")).not.toBeChecked();
+  });
 });
