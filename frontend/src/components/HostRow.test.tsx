@@ -1,8 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HostRow } from "./HostRow";
+import { addTag, loadHostTags, setHostTags } from "../lib/localStore";
 import type { HostListItem } from "../types";
 
 const HOST: HostListItem = {
@@ -33,6 +34,42 @@ const HOST: HostListItem = {
   reboot_heatmap: [0, 0, 1],
 };
 
+function makeHost(overrides: Partial<HostListItem> = {}): HostListItem {
+  return { ...HOST, ...overrides, current: { ...HOST.current, ...overrides.current } };
+}
+
+function createMemoryStorage(): Storage {
+  const entries = new Map<string, string>();
+  return {
+    get length() {
+      return entries.size;
+    },
+    clear() {
+      entries.clear();
+    },
+    getItem(key: string) {
+      return entries.get(key) ?? null;
+    },
+    key(index: number) {
+      return Array.from(entries.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      entries.delete(key);
+    },
+    setItem(key: string, value: string) {
+      entries.set(key, value);
+    },
+  };
+}
+
+beforeEach(() => {
+  Object.defineProperty(window, "localStorage", {
+    configurable: true,
+    value: createMemoryStorage(),
+  });
+  window.localStorage.clear();
+});
+
 function wrap(host: HostListItem) {
   return render(
     <MemoryRouter>
@@ -41,6 +78,34 @@ function wrap(host: HostListItem) {
           <HostRow host={host} window="24h" />
         </tbody>
       </table>
+    </MemoryRouter>,
+  );
+}
+
+function LocationProbe({ onChange }: { onChange: (path: string) => void }) {
+  const location = useLocation();
+  onChange(location.pathname);
+  return null;
+}
+
+function wrapWithNavigationProbe(host: HostListItem, onChange: (path: string) => void) {
+  return render(
+    <MemoryRouter initialEntries={["/"]}>
+      <Routes>
+        <Route
+          path="*"
+          element={
+            <>
+              <LocationProbe onChange={onChange} />
+              <table>
+                <tbody>
+                  <HostRow host={host} window="24h" />
+                </tbody>
+              </table>
+            </>
+          }
+        />
+      </Routes>
     </MemoryRouter>,
   );
 }
@@ -123,5 +188,64 @@ describe("HostRow 三层布局", () => {
     // 等 tooltip 出来(主行有 "活跃" 文案);此时应不含 "共 N 采样"
     await screen.findByText("活跃");
     expect(screen.queryByText(/共 \d+ 采样/)).toBeNull();
+  });
+
+  it("标签列渲染本地标签而不是后端 tags 字段", () => {
+    setHostTags(42, ["调试中"]);
+    wrap(makeHost({ id: 42, tags: ["后端的"] }));
+
+    expect(screen.getByTestId("cell-tags")).toHaveTextContent("调试中");
+    expect(screen.queryByText(/后端的/)).toBeNull();
+  });
+
+  it("外部更新本地标签后刷新当前行标签列", async () => {
+    wrap(makeHost({ id: 8, tags: [] }));
+
+    act(() => setHostTags(8, ["a"]));
+
+    expect(await screen.findByTestId("cell-tags")).toHaveTextContent("a");
+  });
+
+  it("点击 hover 铅笔打开标签编辑器，关闭后可再次打开", async () => {
+    const user = userEvent.setup();
+    addTag("调试中");
+    wrap(makeHost({ id: 7 }));
+
+    await user.hover(screen.getByTestId("host-row-7"));
+    await user.click(screen.getByTestId("tag-edit-7"));
+    expect(screen.getByTestId("tag-editor")).toBeInTheDocument();
+
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByTestId("tag-editor")).toBeNull();
+
+    await user.click(screen.getByTestId("tag-edit-7"));
+    expect(screen.getByTestId("tag-editor")).toBeInTheDocument();
+  });
+
+  it("点击铅笔和编辑器内部不会触发行导航", async () => {
+    const user = userEvent.setup();
+    const onLocationChange = vi.fn();
+    addTag("调试中");
+    wrapWithNavigationProbe(makeHost({ id: 7 }), onLocationChange);
+
+    await user.click(screen.getByTestId("tag-edit-7"));
+    await user.click(screen.getByTestId("tag-editor"));
+
+    expect(onLocationChange).toHaveBeenLastCalledWith("/");
+    expect(onLocationChange).not.toHaveBeenCalledWith("/hosts/7");
+  });
+
+  it("在标签编辑器新建标签按 Enter 不会触发行导航", async () => {
+    const user = userEvent.setup();
+    const onLocationChange = vi.fn();
+    wrapWithNavigationProbe(makeHost({ id: 7 }), onLocationChange);
+
+    await user.click(screen.getByTestId("tag-edit-7"));
+    await user.type(screen.getByRole("textbox", { name: "新建标签" }), "x{enter}");
+
+    expect(loadHostTags()[7]).toEqual(["x"]);
+    expect(screen.getByTestId("tag-editor")).toBeInTheDocument();
+    expect(onLocationChange).toHaveBeenLastCalledWith("/");
+    expect(onLocationChange).not.toHaveBeenCalledWith("/hosts/7");
   });
 });

@@ -1,8 +1,46 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import type { ReactNode } from "react";
+import { beforeEach, vi } from "vitest";
 import type { HostListItem } from "../types";
+import { setHostTags } from "../lib/localStore";
 import { HostTable } from "./HostTable";
+
+function createMemoryStorage(): Storage {
+  const entries = new Map<string, string>();
+  return {
+    get length() {
+      return entries.size;
+    },
+    clear() {
+      entries.clear();
+    },
+    getItem(key: string) {
+      return entries.get(key) ?? null;
+    },
+    key(index: number) {
+      return Array.from(entries.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      entries.delete(key);
+    },
+    setItem(key: string, value: string) {
+      entries.set(key, value);
+    },
+  };
+}
+
+beforeEach(() => {
+  Object.defineProperty(window, "localStorage", {
+    configurable: true,
+    value: createMemoryStorage(),
+  });
+  Object.defineProperty(window, "scrollTo", {
+    configurable: true,
+    value: vi.fn(),
+  });
+  window.localStorage.clear();
+});
 
 function makeHost(id: number, hostname: string, load: number | null): HostListItem {
   return {
@@ -283,7 +321,7 @@ describe("HostTable", () => {
       const a = makeHost(1, "h1", 0.1);
       a.category = "GPU";
       a.group = "ai";
-      a.tags = ["cuda12", "v100", "p40", "x", "y"];
+      setHostTags(a.id, ["cuda12", "v100", "p40", "x", "y"]);
       const b = makeHost(2, "h2", 0.1);
       render(<HostTable hosts={[a, b]} />, { wrapper: withRouter() });
       expect(screen.getAllByTestId("cell-category")[0].textContent).toBe("GPU");

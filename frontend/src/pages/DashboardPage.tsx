@@ -1,8 +1,10 @@
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { ApiError, getFacets, listHosts } from "../lib/api";
-import { paramsFromSearch } from "../lib/filters";
+import { hostQueryParamsFromSearch } from "../lib/filters";
+import { filterHostsByLocalTags } from "../lib/localTagFilter";
+import { getFiltersSnapshot, getHostTagsSnapshot, subscribe } from "../lib/localStore";
 import { FilterBar } from "../components/FilterBar";
 import { HostTable } from "../components/HostTable";
 import { ErrorBanner } from "../components/ui/ErrorBanner";
@@ -14,7 +16,10 @@ function toOptions(values: string[]): MultiSelectOption[] {
 
 export default function DashboardPage() {
   const [sp] = useSearchParams();
-  const params = paramsFromSearch(sp);
+  const storedFilters = useSyncExternalStore(subscribe, getFiltersSnapshot, getFiltersSnapshot);
+  const hostTags = useSyncExternalStore(subscribe, getHostTagsSnapshot, getHostTagsSnapshot);
+  const localTags = storedFilters?.localTags ?? [];
+  const params = useMemo(() => hostQueryParamsFromSearch(sp), [sp]);
 
   const q = useQuery({
     queryKey: ["hosts", params],
@@ -37,6 +42,7 @@ export default function DashboardPage() {
   const categoryOptions = useMemo(() => toOptions(facets.categories), [facets.categories]);
   const groupOptions = useMemo(() => toOptions(facets.groups), [facets.groups]);
   const tagOptions = useMemo(() => toOptions(facets.tags), [facets.tags]);
+  const hosts = q.data ? filterHostsByLocalTags(q.data.hosts, localTags, hostTags) : [];
 
   return (
     <div data-testid="page-dashboard" className="space-y-4">
@@ -58,7 +64,7 @@ export default function DashboardPage() {
       {q.isLoading ? (
         <HostTable hosts={[]} loading />
       ) : q.data ? (
-        <HostTable hosts={q.data.hosts} />
+        <HostTable hosts={hosts} />
       ) : null}
     </div>
   );

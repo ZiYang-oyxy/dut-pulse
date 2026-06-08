@@ -1,12 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
+import { useSyncExternalStore } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { ApiError, getHost } from "../lib/api";
+import { getHostTagsSnapshot, subscribe } from "../lib/localStore";
 import type { Window } from "../types";
 import { DecisionPanel } from "../components/DecisionPanel";
 import { HostHeader } from "../components/HostHeader";
 import { KpiGrid } from "../components/KpiGrid";
 import { StateTimeline } from "../components/StateTimeline";
 import { SessionTable } from "../components/SessionTable";
+import { TagEditor } from "../components/TagEditor";
 import { ErrorBanner } from "../components/ui/ErrorBanner";
 import { Skeleton } from "../components/ui/Skeleton";
 
@@ -34,6 +37,7 @@ export default function HostDetailPage() {
     : "7d") as Window;
 
   const hostId = Number(id);
+  const hostTags = useSyncExternalStore(subscribe, getHostTagsSnapshot, getHostTagsSnapshot);
   const q = useQuery({
     queryKey: ["host", hostId, win],
     queryFn: () => getHost(hostId, win),
@@ -72,7 +76,10 @@ export default function HostDetailPage() {
       )}
       {q.data && (
         <>
-          <HostHeader host={q.data.host} />
+          <HostHeader host={{ ...q.data.host, tags: hostTags[q.data.host.id] ?? [] }} />
+          <div data-testid="tag-editor" className="mt-2">
+            <TagEditor hostId={q.data.host.id} onClose={() => {}} />
+          </div>
           <DecisionPanel
             reasons={q.data.reasons ?? []}
             state={q.data.host.state}

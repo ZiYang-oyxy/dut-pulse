@@ -1,24 +1,36 @@
+import { useMemo, useSyncExternalStore } from "react";
 import { Link, Outlet, useLocation, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Activity, BarChart3, LayoutDashboard, Settings as SettingsIcon } from "lucide-react";
 import { Icon } from "./ui/Icon";
 import { SummaryStrip } from "./SummaryStrip";
-import { paramsFromSearch } from "../lib/filters";
+import { hostQueryParamsFromSearch } from "../lib/filters";
+import { filterHostsByLocalTags } from "../lib/localTagFilter";
+import { getFiltersSnapshot, getHostTagsSnapshot, subscribe } from "../lib/localStore";
 import { listHosts } from "../lib/api";
 
 export function Layout() {
   const loc = useLocation();
   const [sp] = useSearchParams();
-  const params = paramsFromSearch(sp);
+  const storedFilters = useSyncExternalStore(subscribe, getFiltersSnapshot, getFiltersSnapshot);
+  const hostTags = useSyncExternalStore(subscribe, getHostTagsSnapshot, getHostTagsSnapshot);
+  const localTags = storedFilters?.localTags ?? [];
+  const params = useMemo(() => hostQueryParamsFromSearch(sp), [sp]);
+  const summaryParams = useMemo(() => ({ ...params, state: undefined }), [params]);
   const onDashboard = loc.pathname === "/";
 
   const hostsQ = useQuery({
-    queryKey: ["hosts", { ...params, state: undefined }],
-    queryFn: () => listHosts({ ...params, state: undefined }),
+    queryKey: ["hosts", summaryParams],
+    queryFn: () => listHosts(summaryParams),
     enabled: onDashboard,
     placeholderData: keepPreviousData,
     refetchInterval: 30_000,
   });
+  const summaryHosts = hostsQ.data
+    ? filterHostsByLocalTags(hostsQ.data.hosts, localTags, hostTags)
+    : localTags.length > 0
+      ? []
+      : undefined;
 
   const isActive = (path: string) =>
     path === "/" ? loc.pathname === "/" : loc.pathname.startsWith(path);
@@ -102,7 +114,7 @@ export function Layout() {
         </nav>
         <div className="ml-auto min-w-0 flex items-center">
           {onDashboard ? (
-            <SummaryStrip hosts={hostsQ.data?.hosts} compact />
+            <SummaryStrip hosts={summaryHosts} compact />
           ) : (
             <SummaryStrip compact />
           )}

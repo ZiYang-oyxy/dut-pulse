@@ -1,11 +1,15 @@
 import { useNavigate } from "react-router-dom";
-import { memo, useState, useRef, type CSSProperties } from "react";
+import { memo, useState, useRef, useSyncExternalStore, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
+import { Pencil } from "lucide-react";
 import type { HostListItem, State, Window } from "../types";
 import { formatDuration, formatPct } from "../lib/format";
 import { vacancyColor, stateLabel, stateDot } from "../lib/states";
 import { formatBucketRange } from "../lib/bucketTime";
 import { useClampedAnchor } from "../lib/useClampedAnchor";
+import { getHostTagsSnapshot, subscribe } from "../lib/localStore";
+import { TagEditor } from "./TagEditor";
+import { Icon } from "./ui/Icon";
 import { Heatbar } from "./ui/Heatbar";
 import { FreqBar } from "./ui/FreqBar";
 import { StateBadge } from "./ui/StateBadge";
@@ -118,6 +122,44 @@ function TagsCell({ tags }: { tags: string[] }) {
   );
 }
 
+function LocalTagsCell({ hostId }: { hostId: number }) {
+  const [editing, setEditing] = useState(false);
+  const hostTags = useSyncExternalStore(subscribe, getHostTagsSnapshot, getHostTagsSnapshot);
+  const tags = hostTags[hostId] ?? [];
+
+  return (
+    <span className="relative inline-flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+      <TagsCell tags={tags} />
+      <button
+        type="button"
+        data-testid={`tag-edit-${hostId}`}
+        aria-label="编辑标签"
+        onClick={(e) => {
+          e.stopPropagation();
+          setEditing(true);
+        }}
+        className="inline-flex h-5 w-5 items-center justify-center rounded text-fg-subtle
+                   opacity-0 transition-opacity hover:bg-surface-2 hover:text-fg
+                   group-hover/row:opacity-100 focus:opacity-100 focus:outline-none
+                   focus-visible:ring-1 focus-visible:ring-accent/50"
+      >
+        <Icon as={Pencil} size={12} />
+      </button>
+      {editing && (
+        <span
+          data-testid="tag-editor"
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+          className="absolute left-0 top-full z-[90] mt-1"
+        >
+          <TagEditor hostId={hostId} onClose={() => setEditing(false)} />
+        </span>
+      )}
+    </span>
+  );
+}
+
 // React.memo：30s 轮询 / 过滤切换 / 别的行 hover 触发 HostTable 重渲时，
 // props 浅比较短路 —— host 引用未变(react-query 数据稳定)的行不再 reconcile，
 // 整棵子树(StateBadge/EnergyBars/Heatbar/FreqBar/Chip…)随之跳过。
@@ -177,7 +219,7 @@ export const HostRow = memo(function HostRow({ host, window: win, loginMax, rebo
       <td className="px-3 py-1.5 text-sm text-fg-muted">{userCell}</td>
       <td className="px-3 py-1.5"><CategoryChip value={host.category} /></td>
       <td className="px-3 py-1.5"><GroupChip value={host.group} /></td>
-      <td className="px-3 py-1.5"><TagsCell tags={host.tags} /></td>
+      <td className="px-3 py-1.5"><LocalTagsCell hostId={host.id} /></td>
       <td className="px-3 py-1.5">
         <EnergyBars
           cpu={c.cpu_busy_pct}
