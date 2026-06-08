@@ -59,6 +59,13 @@ describe("mergeFromStore", () => {
     expect(merged.get("q")).toBe("foo");
   });
 
+  it("strips localTags when URL already has a known filter param", () => {
+    const merged = mergeFromStore(new URLSearchParams("window=24h&localTags=x"), baseStored);
+
+    expect(merged.get("window")).toBe("24h");
+    expect(merged.has("localTags")).toBe(false);
+  });
+
   it("returns an equivalent copy when stored filters are null", () => {
     const input = new URLSearchParams("window=7d&state=BUSY");
     const merged = mergeFromStore(input, null);

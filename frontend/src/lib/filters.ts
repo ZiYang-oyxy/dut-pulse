@@ -70,6 +70,7 @@ export function mergeFromStore(
   }
 
   const out = new URLSearchParams(sp);
+  out.delete("localTags");
   if (!out.has("window")) out.set("window", stored.window);
   if (!out.has("q") && stored.q) out.set("q", stored.q);
   if (!out.has("sort") && stored.sort) {
