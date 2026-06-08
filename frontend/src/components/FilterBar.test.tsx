@@ -1,8 +1,33 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { FilterBar } from "./FilterBar";
+import { addTag, loadFilters, loadTagCatalog, saveFilters } from "../lib/localStore";
+
+function createMemoryStorage(): Storage {
+  const entries = new Map<string, string>();
+  return {
+    get length() {
+      return entries.size;
+    },
+    clear() {
+      entries.clear();
+    },
+    getItem(key: string) {
+      return entries.get(key) ?? null;
+    },
+    key(index: number) {
+      return Array.from(entries.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      entries.delete(key);
+    },
+    setItem(key: string, value: string) {
+      entries.set(key, value);
+    },
+  };
+}
 
 const CAT_OPTIONS = [
   { value: "GPU", label: "GPU" },
@@ -22,7 +47,12 @@ function withProviders(initial = "/") {
   return function Wrap({ children }: { children: ReactNode }) {
     return (
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={[initial]}>{children}</MemoryRouter>
+        <MemoryRouter
+          initialEntries={[initial]}
+          future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
+        >
+          {children}
+        </MemoryRouter>
       </QueryClientProvider>
     );
   };
@@ -56,6 +86,14 @@ function openAndPick(testId: string, optionValue: string) {
 }
 
 describe("FilterBar", () => {
+  beforeEach(() => {
+    Object.defineProperty(window, "localStorage", {
+      configurable: true,
+      value: createMemoryStorage(),
+    });
+    vi.restoreAllMocks();
+  });
+
   it("渲染搜索/类型/分组/标签/状态/window", () => {
     renderBar();
     expect(screen.getByTestId("filter-q")).toBeInTheDocument();
@@ -93,13 +131,76 @@ describe("FilterBar", () => {
     expect(search).toMatch(/category=CPU/);
   });
 
-  it("勾选两个标签 → URL ?tag=a&tag=b", () => {
+  it("标签选项来自本地标签目录", () => {
+    addTag("调试中");
+    addTag("常用");
+
     renderBar();
-    openAndPick("multi-select-tags", "cuda12");
-    openAndPick("multi-select-tags", "v100");
-    const search = screen.getByTestId("loc-search").textContent ?? "";
-    expect(search).toMatch(/tag=cuda12/);
-    expect(search).toMatch(/tag=v100/);
+    fireEvent.click(screen.getByRole("button", { name: "tags" }));
+
+    expect(screen.getByText("调试中")).toBeInTheDocument();
+    expect(screen.getByText("常用")).toBeInTheDocument();
+    expect(screen.queryByText("cuda12")).toBeNull();
+  });
+
+  it("新建标签只写入本地目录, 不自动选中", () => {
+    renderBar();
+    fireEvent.click(screen.getByRole("button", { name: "tags" }));
+
+    fireEvent.change(screen.getByPlaceholderText("+ 新建标签"), {
+      target: { value: "新标签" },
+    });
+    fireEvent.keyDown(screen.getByPlaceholderText("+ 新建标签"), { key: "Enter" });
+
+    expect(loadTagCatalog()).toContain("新标签");
+    expect(loadFilters()?.localTags ?? []).toEqual([]);
+  });
+
+  it("勾选标签写入 filters.localTags 而不是 URL tag", () => {
+    saveFilters({
+      window: "24h",
+      state: [],
+      category: [],
+      group: [],
+      localTags: [],
+    });
+    addTag("调试中");
+
+    renderBar();
+    fireEvent.click(screen.getByRole("button", { name: "tags" }));
+    fireEvent.click(screen.getByText("调试中"));
+
+    expect(loadFilters()?.localTags).toEqual(["调试中"]);
+    expect(screen.getByTestId("loc-search").textContent).not.toMatch(/tag=/);
+  });
+
+  it("删除候选标签前确认并移出目录", () => {
+    addTag("调试中");
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    renderBar();
+    fireEvent.click(screen.getByRole("button", { name: "tags" }));
+    fireEvent.click(screen.getByTestId("tag-remove-调试中"));
+
+    expect(window.confirm).toHaveBeenCalled();
+    expect(loadTagCatalog()).toEqual([]);
+  });
+
+  it("已选本地标签显示 active chip, 清除写入 localTags 空数组", () => {
+    addTag("调试中");
+    saveFilters({
+      window: "24h",
+      state: [],
+      category: [],
+      group: [],
+      localTags: ["调试中"],
+    });
+
+    renderBar();
+    expect(screen.getByTestId("active-tag").textContent).toContain("调试中");
+
+    fireEvent.click(screen.getByTestId("active-tag"));
+    expect(loadFilters()?.localTags).toEqual([]);
   });
 
   it("ActiveFilterChips 显示中文 label", () => {
@@ -141,7 +242,7 @@ describe("FilterBar", () => {
     const spy = vi.spyOn(qc, "invalidateQueries");
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter>
+        <MemoryRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
           <FilterBar categoryOptions={[]} groupOptions={[]} tagOptions={[]} />
         </MemoryRouter>
       </QueryClientProvider>,
@@ -161,7 +262,9 @@ describe("FilterBar", () => {
     fireEvent.change(q, { target: { value: "h" } });
     fireEvent.change(q, { target: { value: "ho" } });
     fireEvent.change(q, { target: { value: "hos" } });
-    vi.advanceTimersByTime(250);
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
     expect(q.value).toBe("hos");
     vi.useRealTimers();
   });

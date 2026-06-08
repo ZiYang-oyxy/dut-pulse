@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "react-router-dom";
-import { RefreshCw, Search, X } from "lucide-react";
+import { Check, ChevronDown, RefreshCw, Search, X } from "lucide-react";
 import type { ComponentType } from "react";
 import type { LucideProps } from "lucide-react";
 import type { State, Window } from "../types";
@@ -14,6 +14,16 @@ import { MultiSelect, type MultiSelectOption } from "./ui/MultiSelect";
 import { Button } from "./ui/Button";
 import { RefreshIndicator } from "./ui/RefreshIndicator";
 import { useManualRefresh, REFRESH_KEYS } from "../lib/refresh";
+import {
+  addTag,
+  getFiltersSnapshot,
+  getTagCatalogSnapshot,
+  loadFilters,
+  removeTag,
+  saveFilters,
+  subscribe,
+} from "../lib/localStore";
+import type { StoredFilters } from "../lib/localStore";
 
 const WINDOWS: Window[] = ["24h", "7d", "30d"];
 const STATES: State[] = ["BUSY", "OCCUPIED", "IDLE_R", "FREE", "UNREACH", "AUTHFAIL"];
@@ -93,19 +103,21 @@ type ChipKey = "q" | "category" | "group" | "tag" | "state";
 
 interface ActiveChipsProps {
   cur: ReturnType<typeof paramsFromSearch>;
+  localTags: string[];
   onClear: (key: ChipKey) => void;
   onClearAll: () => void;
 }
 
-function ActiveFilterChips({ cur, onClear, onClearAll }: ActiveChipsProps) {
+function ActiveFilterChips({ cur, localTags, onClear, onClearAll }: ActiveChipsProps) {
   const items: { key: ChipKey; label: string; value: string }[] = [];
   if (cur.q) items.push({ key: "q", label: "搜索", value: cur.q });
   if (cur.category && cur.category.length > 0)
     items.push({ key: "category", label: "类型", value: cur.category.join(",") });
   if (cur.group && cur.group.length > 0)
     items.push({ key: "group", label: "分组", value: cur.group.join(",") });
-  if (cur.tag && cur.tag.length > 0)
-    items.push({ key: "tag", label: "标签", value: cur.tag.join(",") });
+  const activeTags = localTags.length > 0 ? localTags : cur.tag;
+  if (activeTags && activeTags.length > 0)
+    items.push({ key: "tag", label: "标签", value: activeTags.join(",") });
   if (cur.state && cur.state.length > 0)
     items.push({ key: "state", label: "状态", value: cur.state.map(stateLabel).join(",") });
   if (items.length === 0) return null;
@@ -146,17 +158,202 @@ function ActiveFilterChips({ cur, onClear, onClearAll }: ActiveChipsProps) {
   );
 }
 
-export function FilterBar({ categoryOptions, groupOptions, tagOptions }: Props) {
+interface LocalTagPickerProps {
+  value: string[];
+  options: string[];
+  onChange: (next: string[]) => void;
+}
+
+function LocalTagPicker({ value, options, onChange }: LocalTagPickerProps) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState("");
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+        setDraft("");
+      }
+    };
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, [open]);
+
+  function toggle(tag: string) {
+    onChange(value.includes(tag) ? value.filter((item) => item !== tag) : [...value, tag]);
+  }
+
+  function commitDraft() {
+    const next = draft.trim();
+    if (!next) return;
+    addTag(next);
+    setDraft("");
+  }
+
+  function deleteTag(tag: string) {
+    if (!window.confirm(`删除标签 ${tag}?`)) return;
+    removeTag(tag);
+  }
+
+  const isAll = value.length === 0;
+  const display = isAll ? "全部标签" : value.length === 1 ? value[0] : `已选 ${value.length}`;
+
+  return (
+    <div ref={containerRef} data-testid="multi-select-tags" className="relative flex-1 min-w-[160px]">
+      <button
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label="tags"
+        onClick={() => setOpen(!open)}
+        className={`flex items-center justify-between gap-1.5 w-full min-w-0
+                    bg-bg border border-border rounded-md px-2.5 h-[34px] text-sm
+                    text-fg transition-colors outline-none
+                    hover:border-border-strong
+                    focus:border-accent focus:shadow-[0_0_0_2px_var(--accent-glow)]
+                    ${!isAll ? "border-border-strong" : ""}`}
+      >
+        <span className={`truncate font-mono ${isAll ? "text-fg-subtle" : "text-fg"}`}>
+          {display}
+        </span>
+        <ChevronDown
+          size={14}
+          className={`text-fg-subtle transition-transform ${open ? "rotate-180" : ""}`}
+        />
+      </button>
+
+      {open && (
+        <div
+          role="listbox"
+          aria-multiselectable="true"
+          className="absolute z-50 mt-1 min-w-full w-max bg-surface
+                     border border-border rounded-md shadow-panel
+                     max-h-[280px] flex flex-col"
+        >
+          <div className="overflow-y-auto py-1 flex-1">
+            <button
+              type="button"
+              role="option"
+              aria-selected={isAll}
+              onClick={() => onChange([])}
+              className={`w-full flex items-center gap-2 px-3 py-1.5 text-sm text-left transition-colors
+                          ${isAll ? "bg-[rgba(0,224,164,.10)] text-accent" : "text-fg-muted hover:bg-surface-2"}`}
+            >
+              <span
+                className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0
+                            ${isAll ? "bg-accent border-accent" : "border-border-strong"}`}
+              >
+                {isAll && <Check size={10} className="text-bg" />}
+              </span>
+              <span className="truncate">全部标签</span>
+            </button>
+            <div className="h-px bg-border mx-2 my-1" />
+            {options.length > 0 ? (
+              options.map((tag) => {
+                const selected = value.includes(tag);
+                return (
+                  <div
+                    key={tag}
+                    className={`w-full flex items-center text-sm transition-colors
+                                ${selected ? "bg-[rgba(0,224,164,.10)] text-accent" : "text-fg-muted hover:bg-surface-2"}`}
+                  >
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={selected}
+                      onClick={() => toggle(tag)}
+                      className="flex-1 flex items-center gap-2 px-3 py-1.5 text-left min-w-0"
+                    >
+                      <span
+                        className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0
+                                    ${selected ? "bg-accent border-accent" : "border-border-strong"}`}
+                      >
+                        {selected && <Check size={10} className="text-bg" />}
+                      </span>
+                      <span className="truncate">{tag}</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid={`tag-remove-${tag}`}
+                      aria-label={`删除标签 ${tag}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        deleteTag(tag);
+                      }}
+                      className="px-2 py-1.5 text-fg-subtle hover:text-fg"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                );
+              })
+            ) : (
+              <div className="px-3 py-3 text-xs text-fg-subtle text-center">暂无标签</div>
+            )}
+          </div>
+          <div className="p-2 border-t border-border shrink-0">
+            <input
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  commitDraft();
+                }
+              }}
+              onBlur={commitDraft}
+              placeholder="+ 新建标签"
+              className="w-full px-2 py-1 text-xs font-mono
+                         bg-bg text-fg rounded border border-border outline-none
+                         focus:border-accent placeholder:text-fg-subtle"
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function filtersWithLocalTags(
+  cur: ReturnType<typeof paramsFromSearch>,
+  previous: StoredFilters | null,
+  localTags: string[],
+): StoredFilters {
+  return {
+    window: previous?.window ?? cur.window ?? "24h",
+    state: previous?.state ?? cur.state ?? [],
+    category: previous?.category ?? cur.category ?? [],
+    group: previous?.group ?? cur.group ?? [],
+    q: previous?.q ?? cur.q,
+    sort: previous?.sort ?? cur.sort,
+    sortDir: previous?.sortDir ?? cur.sortDir,
+    localTags,
+  };
+}
+
+export function FilterBar({ categoryOptions, groupOptions, tagOptions: _tagOptions }: Props) {
   const [sp, setSp] = useSearchParams();
   const cur = paramsFromSearch(sp);
   const { refresh } = useManualRefresh();
+  const storedFilters = useSyncExternalStore(subscribe, getFiltersSnapshot, getFiltersSnapshot);
+  const tagCatalog = useSyncExternalStore(
+    subscribe,
+    getTagCatalogSnapshot,
+    getTagCatalogSnapshot,
+  );
+  const localTags = storedFilters?.localTags ?? [];
 
   function patch(next: Partial<typeof cur>) {
     setSp(searchFromParams({ ...cur, ...next }), { replace: true });
   }
 
   function clearKey(k: ChipKey) {
-    if (k === "tag") patch({ tag: [] } as Partial<typeof cur>);
+    if (k === "tag") {
+      saveFilters(filtersWithLocalTags(cur, loadFilters(), []));
+      patch({ tag: [] } as Partial<typeof cur>);
+    }
     else if (k === "category") patch({ category: [] } as Partial<typeof cur>);
     else if (k === "group") patch({ group: [] } as Partial<typeof cur>);
     else if (k === "state") patch({ state: [] } as Partial<typeof cur>);
@@ -164,7 +361,12 @@ export function FilterBar({ categoryOptions, groupOptions, tagOptions }: Props) 
   }
 
   function clearAll() {
+    saveFilters(filtersWithLocalTags(cur, loadFilters(), []));
     setSp(new URLSearchParams(), { replace: true });
+  }
+
+  function setLocalTags(next: string[]) {
+    saveFilters(filtersWithLocalTags(cur, loadFilters(), next));
   }
 
   const win = cur.window ?? "24h";
@@ -201,14 +403,7 @@ export function FilterBar({ categoryOptions, groupOptions, tagOptions }: Props) 
           placeholder="全部分组"
           className="flex-1 min-w-[140px]"
         />
-        <MultiSelect
-          ariaLabel="tags"
-          value={cur.tag ?? []}
-          options={tagOptions}
-          onChange={(v) => patch({ tag: v })}
-          placeholder="全部标签"
-          className="flex-1 min-w-[160px]"
-        />
+        <LocalTagPicker value={localTags} options={tagCatalog} onChange={setLocalTags} />
         <MultiSelect
           testId="filter-state"
           ariaLabel="状态筛选"
@@ -261,8 +456,13 @@ export function FilterBar({ categoryOptions, groupOptions, tagOptions }: Props) 
         </div>
       </div>
 
-      {hasAnyFilter(cur) && (
-        <ActiveFilterChips cur={cur} onClear={clearKey} onClearAll={clearAll} />
+      {(hasAnyFilter(cur) || localTags.length > 0) && (
+        <ActiveFilterChips
+          cur={cur}
+          localTags={localTags}
+          onClear={clearKey}
+          onClearAll={clearAll}
+        />
       )}
     </div>
   );
