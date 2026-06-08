@@ -100,11 +100,13 @@ export function Layout() {
             <span className="hidden sm:inline">设置</span>
           </Link>
         </nav>
-        {onDashboard && (
-          <div className="ml-auto min-w-0 flex items-center">
+        <div className="ml-auto min-w-0 flex items-center">
+          {onDashboard ? (
             <SummaryStrip hosts={hostsQ.data?.hosts} compact />
-          </div>
-        )}
+          ) : (
+            <SummaryStrip compact />
+          )}
+        </div>
       </header>
       <main className="px-3 sm:px-5 pt-5 sm:pt-7 pb-3 sm:pb-4 space-y-3 sm:space-y-4">
         <Outlet />
