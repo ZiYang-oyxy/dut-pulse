@@ -49,8 +49,18 @@ ENV_FILE="$REPO/.env.remote"
 EOF
     exit 1
 }
+_DUT_PULSE_SECRET_KEY_FROM_ENV=0
+_DUT_PULSE_SECRET_KEY_VALUE=""
+if [[ ${DUT_PULSE_SECRET_KEY+x} ]]; then
+    _DUT_PULSE_SECRET_KEY_FROM_ENV=1
+    _DUT_PULSE_SECRET_KEY_VALUE="$DUT_PULSE_SECRET_KEY"
+fi
 # shellcheck disable=SC1090
 source "$ENV_FILE"
+if [[ "$_DUT_PULSE_SECRET_KEY_FROM_ENV" == "1" ]]; then
+    DUT_PULSE_SECRET_KEY="$_DUT_PULSE_SECRET_KEY_VALUE"
+fi
+unset _DUT_PULSE_SECRET_KEY_FROM_ENV _DUT_PULSE_SECRET_KEY_VALUE
 
 : "${REMOTE_HOST:?REMOTE_HOST 未设置}"
 : "${REMOTE_USER:?REMOTE_USER 未设置}"
@@ -61,6 +71,13 @@ SSH_TARGET="$REMOTE_USER@$REMOTE_HOST"
 
 log()  { printf '[%s] %s\n' "$(date '+%H:%M:%S')" "$*"; }
 fail() { printf '[FAIL] %s\n' "$*" >&2; exit 1; }
+
+shell_quote() {
+    local value="${1-}"
+    [[ "$value" != *$'\n'* && "$value" != *$'\r'* ]] \
+        || fail "remote command values must be single-line"
+    printf "'%s'" "${value//\'/\'\\\'\'}"
+}
 
 cmd_rsync() {
     log "rsync $REPO/ → $SSH_TARGET:$REMOTE_PATH/"
@@ -88,6 +105,27 @@ remote_run() {
     ssh "$SSH_TARGET" "cd $REMOTE_PATH && $*"
 }
 
+remote_run_with_secret() {
+    local script="${1:?script required}"
+    local scope="${2:-}"
+    local secret_key="${DUT_PULSE_SECRET_KEY:-}"
+    local remote_env="DUT_USER=$(shell_quote "$DUT_USER")"
+    [[ -z "$scope" ]] || remote_env="$remote_env SCOPE=$(shell_quote "$scope")"
+    [[ "$secret_key" != *$'\n'* && "$secret_key" != *$'\r'* ]] \
+        || fail "DUT_PULSE_SECRET_KEY must be single-line"
+    printf '%s\n' "$secret_key" | ssh "$SSH_TARGET" \
+        "IFS= read -r DUT_PULSE_SECRET_KEY; export DUT_PULSE_SECRET_KEY; cd $(shell_quote "$REMOTE_PATH") && $remote_env $(shell_quote "$script")"
+}
+
+remote_run_upgrade() {
+    local scope="${1:?scope required}"
+    remote_run_with_secret "scripts/upgrade.sh" "$scope"
+}
+
+remote_run_install() {
+    remote_run_with_secret "scripts/install.sh"
+}
+
 # 需要 PTY 的子命令(journalctl -f 等交互式输出)
 remote_run_tty() {
     ssh -t "$SSH_TARGET" "cd $REMOTE_PATH && $*"
@@ -99,7 +137,7 @@ _do_sync() {
     : "${DUT_USER:?DUT_USER 未设置 — 请在 .env.remote 里加 DUT_USER=<部署账户>}"
     cmd_rsync
     log "running upgrade.sh on $REMOTE_HOST (SCOPE=$scope, DUT_USER=$DUT_USER)"
-    remote_run "DUT_USER=$DUT_USER SCOPE=$scope scripts/upgrade.sh"
+    remote_run_upgrade "$scope"
     if [[ "$run_smoke" != "1" ]]; then
         log "skip smoke_full.sh (set RUN_SMOKE=1 to force)"
         log "sync OK"
@@ -135,9 +173,10 @@ cmd_sync_fe() {
 }
 
 cmd_deploy() {
+    : "${DUT_USER:?DUT_USER 未设置 — 请在 .env.remote 里加 DUT_USER=<部署账户>}"
     cmd_rsync
-    log "running install.sh on $REMOTE_HOST"
-    remote_run "scripts/install.sh"
+    log "running install.sh on $REMOTE_HOST (DUT_USER=$DUT_USER)"
+    remote_run_install
     log "deploy done"
 }
 

@@ -14,6 +14,8 @@ dependencies = [
   "pydantic>=2.5",
   "asyncssh>=2.14",
   "apscheduler>=3.10",
+  # Encrypt stored SSH credential secrets.
+  "cryptography>=42",
   # PostgreSQL + TimescaleDB driver (sole persistence backend).
   "asyncpg>=0.29",
 ]

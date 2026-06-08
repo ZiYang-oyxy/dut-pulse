@@ -10,15 +10,18 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import shlex
 import time
 import traceback
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
+from backend.credentials import CredentialKeyMissing, decrypt_secret, load_secret_key, redact_error
 from backend.models import HostOut, SampleIn, State
 from backend.parser import ParsedSample, parse_all
 from backend.repo import Repo
-from backend.ssh_runner import SshExecutor
+from backend.ssh_runner import SshExecutor, parse_target
 from backend.state_engine import decide_state
 
 log = logging.getLogger("dut_pulse.collector")
@@ -64,6 +67,77 @@ def _is_auth_error(e: BaseException) -> bool:
     return any(c.__name__ in _AUTH_ERROR_NAMES for c in type(e).__mro__)
 
 
+def _target_with_username(target: str, username: str) -> str:
+    _, host, port = parse_target(target)
+    suffix = host if port == 22 else f"{host}:{port}"
+    return f"{username}@{suffix}"
+
+
+def _password_fallback_command() -> tuple[str, str | None]:
+    public_key_path = Path.home() / ".ssh" / "id_rsa.pub"
+    try:
+        public_key = public_key_path.read_text().strip()
+    except FileNotFoundError:
+        return AGG_CMD, "public key install skipped: id_rsa.pub not found"
+    except OSError as e:
+        return AGG_CMD, f"public key install skipped: {type(e).__name__}"
+    if not public_key:
+        return AGG_CMD, "public key install skipped: empty public key"
+
+    quoted_key = shlex.quote(public_key)
+    install_cmd = (
+        "mkdir -p ~/.ssh; "
+        "chmod 700 ~/.ssh; "
+        "touch ~/.ssh/authorized_keys; "
+        f"grep -qxF -- {quoted_key} ~/.ssh/authorized_keys || "
+        f"printf '%s\\n' {quoted_key} >> ~/.ssh/authorized_keys; "
+        "chmod 600 ~/.ssh/authorized_keys"
+    )
+    return f"{install_cmd}; {AGG_CMD}", None
+
+
+async def _try_password_fallback(
+    host: HostOut,
+    executor: SshExecutor,
+    repo: Repo,
+    *,
+    timeout: float,
+    now: int,
+) -> str | None:
+    credential = await repo.get_host_credential(host.id)
+    if credential is None or credential.auth_type != "password":
+        return None
+
+    try:
+        password = decrypt_secret(credential.secret_enc, load_secret_key())
+        fallback_target = _target_with_username(host.ssh_target, credential.username)
+        command, key_install_error = _password_fallback_command()
+        r = await asyncio.wait_for(
+            executor.run_with_password(
+                fallback_target,
+                command,
+                password=password,
+                timeout=timeout,
+                jump_target=host.jump_target,
+            ),
+            timeout=timeout + 1.0,
+        )
+        if r.exit_code != 0:
+            raise PermissionError(f"exit={r.exit_code}; {_stderr_preview(r.stderr)}")
+    except Exception as e:  # noqa: BLE001 - fallback failure preserves AUTHFAIL sample
+        if isinstance(e, CredentialKeyMissing):
+            msg = str(e)
+        else:
+            msg = f"{type(e).__name__}: {e}"
+        await repo.mark_credential_error(host.id, redact_error(msg), now=now)
+        return None
+
+    await repo.mark_credential_used(host.id, now=now)
+    if key_install_error is not None:
+        await repo.mark_credential_error(host.id, redact_error(key_install_error), now=now)
+    return r.stdout
+
+
 async def _sample_one_inner(
     host: HostOut,
     executor: SshExecutor,
@@ -93,9 +167,6 @@ async def _sample_one_inner(
         except TimeoutError:
             reachable = False
             error = f"ssh timeout > {timeout}s"
-        except (ConnectionError, OSError) as e:
-            reachable = False
-            error = f"ssh error: {type(e).__name__}: {e}"
         except Exception as e:  # noqa: BLE001 — collector must never raise
             reachable = False
             # 鉴权失败(密钥/账号问题)区别于网络失联:SSH 通但登录被拒。
@@ -103,6 +174,8 @@ async def _sample_one_inner(
             if _is_auth_error(e):
                 auth_failed = True
                 error = f"ssh auth: {type(e).__name__}: {e}"
+            elif isinstance(e, (ConnectionError, OSError)):
+                error = f"ssh error: {type(e).__name__}: {e}"
             else:
                 error = f"ssh unexpected: {type(e).__name__}: {e}"
         else:
@@ -110,6 +183,16 @@ async def _sample_one_inner(
                 reachable = False
                 error = f"exit={r.exit_code}; {_stderr_preview(r.stderr)}"
             raw = r.stdout
+
+        if auth_failed:
+            fallback_raw = await _try_password_fallback(
+                host, executor, repo, timeout=timeout, now=ts
+            )
+            if fallback_raw is not None:
+                raw = fallback_raw
+                error = None
+                reachable = True
+                auth_failed = False
 
         try:
             parsed = parse_all(raw)
