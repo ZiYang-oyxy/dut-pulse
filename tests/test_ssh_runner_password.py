@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-import pytest
 from unittest.mock import ANY
+
+import pytest
 
 from backend.ssh_runner import AsyncSshExecutor, FakeSshExecutor, SshResult
 
