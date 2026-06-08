@@ -105,6 +105,15 @@ remote_run() {
     ssh "$SSH_TARGET" "cd $REMOTE_PATH && $*"
 }
 
+remote_run_upgrade() {
+    local scope="${1:?scope required}"
+    local secret_key="${DUT_PULSE_SECRET_KEY:-}"
+    [[ "$secret_key" != *$'\n'* && "$secret_key" != *$'\r'* ]] \
+        || fail "DUT_PULSE_SECRET_KEY must be single-line"
+    printf '%s\n' "$secret_key" | ssh "$SSH_TARGET" \
+        "IFS= read -r DUT_PULSE_SECRET_KEY; export DUT_PULSE_SECRET_KEY; cd $(shell_quote "$REMOTE_PATH") && DUT_USER=$(shell_quote "$DUT_USER") SCOPE=$(shell_quote "$scope") scripts/upgrade.sh"
+}
+
 # 需要 PTY 的子命令(journalctl -f 等交互式输出)
 remote_run_tty() {
     ssh -t "$SSH_TARGET" "cd $REMOTE_PATH && $*"
@@ -114,15 +123,9 @@ remote_run_tty() {
 _do_sync() {
     local scope="$1" run_smoke="$2"
     : "${DUT_USER:?DUT_USER 未设置 — 请在 .env.remote 里加 DUT_USER=<部署账户>}"
-    local remote_cmd
-    remote_cmd="DUT_USER=$(shell_quote "$DUT_USER") SCOPE=$(shell_quote "$scope")"
-    if [[ -n "${DUT_PULSE_SECRET_KEY:-}" ]]; then
-        remote_cmd="$remote_cmd DUT_PULSE_SECRET_KEY=$(shell_quote "$DUT_PULSE_SECRET_KEY")"
-    fi
-    remote_cmd="$remote_cmd scripts/upgrade.sh"
     cmd_rsync
     log "running upgrade.sh on $REMOTE_HOST (SCOPE=$scope, DUT_USER=$DUT_USER)"
-    remote_run "$remote_cmd"
+    remote_run_upgrade "$scope"
     if [[ "$run_smoke" != "1" ]]; then
         log "skip smoke_full.sh (set RUN_SMOKE=1 to force)"
         log "sync OK"
