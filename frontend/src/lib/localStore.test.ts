@@ -5,6 +5,9 @@ import {
   K_CATALOG,
   K_FILTERS,
   K_HOST_TAGS,
+  getFiltersSnapshot,
+  getHostTagsSnapshot,
+  getTagCatalogSnapshot,
   loadFilters,
   loadHostTags,
   loadTagCatalog,
@@ -166,5 +169,22 @@ describe("localStore", () => {
 
     unsubscribe();
     expect(count).toBe(3);
+  });
+
+  test("exposes snapshot functions matching load functions", () => {
+    saveFilters({
+      window: "7d",
+      state: ["BUSY"],
+      category: [],
+      group: [],
+      q: "foo",
+      localTags: ["a"],
+    });
+    setHostTags(7, ["a"]);
+    addTag("a");
+
+    expect(getFiltersSnapshot()).toEqual(loadFilters());
+    expect(getHostTagsSnapshot()).toEqual(loadHostTags());
+    expect(getTagCatalogSnapshot()).toEqual(loadTagCatalog());
   });
 });

@@ -58,12 +58,20 @@ export function loadFilters(): StoredFilters | null {
   return readJSON<StoredFilters | null>(K_FILTERS, null);
 }
 
+export function getFiltersSnapshot(): StoredFilters | null {
+  return loadFilters();
+}
+
 export function saveFilters(filters: StoredFilters) {
   writeJSON(K_FILTERS, filters);
 }
 
 export function loadHostTags(): HostTags {
   return readJSON<HostTags>(K_HOST_TAGS, {});
+}
+
+export function getHostTagsSnapshot(): HostTags {
+  return loadHostTags();
 }
 
 export function setHostTags(hostId: number, tags: string[]) {
@@ -79,6 +87,10 @@ export function setHostTags(hostId: number, tags: string[]) {
 
 export function loadTagCatalog(): string[] {
   return readJSON<string[]>(K_CATALOG, []);
+}
+
+export function getTagCatalogSnapshot(): string[] {
+  return loadTagCatalog();
 }
 
 export function saveTagCatalog(tags: string[]) {
