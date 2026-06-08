@@ -1,7 +1,32 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse, server } from "./test/msw-server";
 import { renderWithProviders } from "./test/render";
 import App from "./App";
+import { loadFilters, saveFilters } from "./lib/localStore";
+
+function createMemoryStorage(): Storage {
+  const entries = new Map<string, string>();
+  return {
+    get length() {
+      return entries.size;
+    },
+    clear() {
+      entries.clear();
+    },
+    getItem(key: string) {
+      return entries.get(key) ?? null;
+    },
+    key(index: number) {
+      return Array.from(entries.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      entries.delete(key);
+    },
+    setItem(key: string, value: string) {
+      entries.set(key, value);
+    },
+  };
+}
 
 const EMPTY_SUMMARY = {
   last_sample_ts: null,
@@ -10,6 +35,10 @@ const EMPTY_SUMMARY = {
 };
 
 beforeEach(() => {
+  Object.defineProperty(window, "localStorage", {
+    configurable: true,
+    value: createMemoryStorage(),
+  });
   server.use(
     http.get("/api/summary", () => HttpResponse.json(EMPTY_SUMMARY)),
     http.get("/api/facets", () =>
@@ -22,6 +51,68 @@ beforeEach(() => {
       retention_days: 90, raw_excerpt_keep_hours: 24, webhook_url: null,
     })),
   );
+});
+
+test("restores stored dashboard filters when URL is empty", async () => {
+  saveFilters({
+    window: "7d",
+    state: ["BUSY"],
+    category: [],
+    group: [],
+    q: "foo",
+    localTags: [],
+  });
+
+  renderWithProviders(<App />, { route: "/" });
+
+  expect(await screen.findByTestId("page-dashboard")).toBeInTheDocument();
+  expect(await screen.findByTestId("active-state")).toHaveTextContent("占用");
+  expect(screen.getByTestId("active-q")).toHaveTextContent("foo");
+  expect(screen.getByTestId("window-7d")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("keeps URL filters and fills missing filters from store", async () => {
+  saveFilters({
+    window: "7d",
+    state: ["BUSY"],
+    category: [],
+    group: [],
+    localTags: [],
+  });
+
+  renderWithProviders(<App />, { route: "/?window=24h" });
+
+  expect(await screen.findByTestId("page-dashboard")).toBeInTheDocument();
+  expect(screen.getByTestId("window-24h")).toHaveAttribute("aria-pressed", "true");
+  expect(await screen.findByTestId("active-state")).toHaveTextContent("占用");
+});
+
+test("keeps existing empty-storage behavior at dashboard", async () => {
+  renderWithProviders(<App />, { route: "/" });
+
+  expect(await screen.findByTestId("page-dashboard")).toBeInTheDocument();
+  expect(screen.getByTestId("window-24h")).toHaveAttribute("aria-pressed", "true");
+  expect(screen.queryByTestId("active-filters")).toBeNull();
+});
+
+test("syncs URL changes to store without overwriting local tags", async () => {
+  saveFilters({
+    window: "7d",
+    state: ["BUSY"],
+    category: [],
+    group: [],
+    localTags: ["调试中"],
+  });
+
+  renderWithProviders(<App />, { route: "/?window=24h" });
+
+  await waitFor(() => {
+    expect(loadFilters()).toMatchObject({
+      window: "24h",
+      state: ["BUSY"],
+      localTags: ["调试中"],
+    });
+  });
 });
 
 test("renders Dashboard at /", async () => {
@@ -66,9 +157,10 @@ test("header renders SummaryStrip at /", async () => {
   expect(await screen.findByTestId("summary-strip")).toBeInTheDocument();
 });
 
-test("header SummaryStrip stays visible on /settings", async () => {
+test("header SummaryStrip is hidden on /settings", async () => {
   renderWithProviders(<App />, { route: "/settings" });
-  expect(await screen.findByTestId("summary-strip")).toBeInTheDocument();
+  expect(await screen.findByTestId("page-settings")).toBeInTheDocument();
+  expect(screen.queryByTestId("summary-strip")).toBeNull();
 });
 
 test("refresh button exists in FilterBar and not in header", async () => {
