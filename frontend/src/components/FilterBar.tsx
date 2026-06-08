@@ -303,6 +303,7 @@ function LocalTagPicker({ value, options, onChange }: LocalTagPickerProps) {
                 }
               }}
               onBlur={commitDraft}
+              aria-label="新建标签"
               placeholder="+ 新建标签"
               className="w-full px-2 py-1 text-xs font-mono
                          bg-bg text-fg rounded border border-border outline-none
@@ -317,17 +318,17 @@ function LocalTagPicker({ value, options, onChange }: LocalTagPickerProps) {
 
 function filtersWithLocalTags(
   cur: ReturnType<typeof paramsFromSearch>,
-  previous: StoredFilters | null,
+  _previous: StoredFilters | null,
   localTags: string[],
 ): StoredFilters {
   return {
-    window: previous?.window ?? cur.window ?? "24h",
-    state: previous?.state ?? cur.state ?? [],
-    category: previous?.category ?? cur.category ?? [],
-    group: previous?.group ?? cur.group ?? [],
-    q: previous?.q ?? cur.q,
-    sort: previous?.sort ?? cur.sort,
-    sortDir: previous?.sortDir ?? cur.sortDir,
+    window: cur.window ?? "24h",
+    state: cur.state ?? [],
+    category: cur.category ?? [],
+    group: cur.group ?? [],
+    q: cur.q,
+    sort: cur.sort,
+    sortDir: cur.sortDir,
     localTags,
   };
 }
@@ -345,7 +346,7 @@ export function FilterBar({ categoryOptions, groupOptions, tagOptions: _tagOptio
   const localTags = storedFilters?.localTags ?? [];
 
   function patch(next: Partial<typeof cur>) {
-    setSp(searchFromParams({ ...cur, ...next }), { replace: true });
+    setSp(searchFromParams({ ...cur, ...next, tag: [] }), { replace: true });
   }
 
   function clearKey(k: ChipKey) {

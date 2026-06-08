@@ -147,10 +147,10 @@ describe("FilterBar", () => {
     renderBar();
     fireEvent.click(screen.getByRole("button", { name: "tags" }));
 
-    fireEvent.change(screen.getByPlaceholderText("+ 新建标签"), {
+    fireEvent.change(screen.getByRole("textbox", { name: "新建标签" }), {
       target: { value: "新标签" },
     });
-    fireEvent.keyDown(screen.getByPlaceholderText("+ 新建标签"), { key: "Enter" });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "新建标签" }), { key: "Enter" });
 
     expect(loadTagCatalog()).toContain("新标签");
     expect(loadFilters()?.localTags ?? []).toEqual([]);
@@ -172,6 +172,41 @@ describe("FilterBar", () => {
 
     expect(loadFilters()?.localTags).toEqual(["调试中"]);
     expect(screen.getByTestId("loc-search").textContent).not.toMatch(/tag=/);
+  });
+
+  it("本地标签保存使用当前 URL 过滤字段而不是过期 store", () => {
+    saveFilters({
+      window: "24h",
+      state: ["FREE"],
+      category: ["CPU"],
+      group: ["infra"],
+      q: "old",
+      localTags: [],
+    });
+    addTag("调试中");
+
+    renderBar("/?window=7d&state=BUSY&category=GPU&group=ai&q=now");
+    fireEvent.click(screen.getByRole("button", { name: "tags" }));
+    fireEvent.click(screen.getByText("调试中"));
+
+    expect(loadFilters()).toMatchObject({
+      window: "7d",
+      state: ["BUSY"],
+      category: ["GPU"],
+      group: ["ai"],
+      q: "now",
+      localTags: ["调试中"],
+    });
+  });
+
+  it("URL 写操作会移除旧 tag 参数", () => {
+    renderBar("/?tag=backend&category=GPU");
+
+    fireEvent.click(screen.getByTestId("active-category"));
+
+    const search = screen.getByTestId("loc-search").textContent ?? "";
+    expect(search).not.toMatch(/tag=backend/);
+    expect(search).not.toMatch(/category=GPU/);
   });
 
   it("删除候选标签前确认并移出目录", () => {
