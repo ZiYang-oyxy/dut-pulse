@@ -20,7 +20,7 @@ test("renders one row per session and marks alive", () => {
 
 test("groups sessions sharing (user,ip) under a fold row", () => {
   renderWithProviders(<SessionTable sessions={[
-    { user: "alice", from_ip: "192.0.2.1", login_ts: 1700000000, logout_ts: null, duration_sec: 60, alive: true },
+    { user: "alice", from_ip: "192.0.2.1", login_ts: 1700000000, logout_ts: 1700000060, duration_sec: 60, alive: false },
     { user: "alice", from_ip: "192.0.2.1", login_ts: 1699990000, logout_ts: 1699993600, duration_sec: 3600, alive: false },
     { user: "alice", from_ip: "192.0.2.1", login_ts: 1699980000, logout_ts: 1699983600, duration_sec: 3600, alive: false },
   ]} />);
@@ -33,15 +33,28 @@ test("groups sessions sharing (user,ip) under a fold row", () => {
 
 test("collapsed session group still exposes a visible summary row", () => {
   renderWithProviders(<SessionTable sessions={[
-    { user: "root", from_ip: "192.0.2.39", login_ts: 1700000000, logout_ts: null, duration_sec: 60, alive: true },
-    { user: "root", from_ip: "192.0.2.39", login_ts: 1699990000, logout_ts: null, duration_sec: 3600, alive: true },
+    { user: "root", from_ip: "192.0.2.39", login_ts: 1700000000, logout_ts: 1700000060, duration_sec: 60, alive: false },
+    { user: "root", from_ip: "192.0.2.39", login_ts: 1699990000, logout_ts: 1699993600, duration_sec: 3600, alive: false },
   ]} />);
   const fold = screen.getByTestId("session-fold-root|192.0.2.39");
   expect(fold).toHaveAttribute("data-expanded", "false");
   expect(fold).toHaveTextContent("root");
   expect(fold).toHaveTextContent("192.0.2.39");
   expect(fold).toHaveTextContent("×2");
+  expect(fold).toHaveTextContent("─ closed");
+});
+
+test("groups containing LIVE sessions are auto-expanded so live rows are visible", () => {
+  renderWithProviders(<SessionTable sessions={[
+    { user: "root", from_ip: "192.0.2.39", login_ts: 1700000000, logout_ts: null, duration_sec: 60, alive: true },
+    { user: "root", from_ip: "192.0.2.39", login_ts: 1699990000, logout_ts: null, duration_sec: 3600, alive: true },
+  ]} />);
+  const fold = screen.getByTestId("session-fold-root|192.0.2.39");
+  expect(fold).toHaveAttribute("data-expanded", "true");
+  // fold 行汇总 + 2 条明细行都在 DOM 中
   expect(fold).toHaveTextContent("live ×2");
+  // 折叠组以第一条作汇总行(fold),展开后追加剩余 1 条明细
+  expect(screen.getByTestId("session-row-1")).toHaveAttribute("data-alive", "true");
 });
 
 test("does NOT collapse different users on the same IP (P1-5 regression)", () => {

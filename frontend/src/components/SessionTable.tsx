@@ -100,7 +100,12 @@ function SessionRow({ s, globalIdx }: RowProps) {
 
 export function SessionTable({ sessions }: Props) {
   const groups = useMemo(() => groupByUserIp(sessions), [sessions]);
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  // 默认展开任何含 LIVE 会话的折叠组,避免活跃 ssh 连接被默认隐藏
+  const defaultExpanded = useMemo(
+    () => new Set(groups.filter((g) => g.rows.length > 1 && g.rows.some((r) => r.alive)).map((g) => g.key)),
+    [groups],
+  );
+  const [expanded, setExpanded] = useState<Set<string>>(defaultExpanded);
 
   function toggle(key: string) {
     setExpanded((prev) => {
