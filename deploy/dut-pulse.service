@@ -26,6 +26,9 @@ Restart=on-failure
 RestartSec=5s
 TimeoutStopSec=15s
 
+# fd 上限:asyncssh 长连接池 + asyncpg 池随主机数堆积,默认 1024 不够
+LimitNOFILE=65536
+
 # 日志
 StandardOutput=journal
 StandardError=journal
