@@ -31,7 +31,19 @@ async def _default_connector(target: str, jump_target: str | None, timeout: floa
             connect_timeout=timeout, login_timeout=timeout,
         )
         kwargs["tunnel"] = jump
-    return await asyncssh.connect(**kwargs)
+    else:
+        jump = None
+    try:
+        return await asyncssh.connect(**kwargs)
+    except BaseException:
+        # 第二段连接失败时,关掉已建立的 jump,避免 socket 悬挂(fd 泄漏)
+        if jump is not None:
+            try:
+                jump.close()
+                await jump.wait_closed()
+            except Exception:  # noqa: BLE001
+                pass
+        raise
 
 
 class SshConnectionPool:
