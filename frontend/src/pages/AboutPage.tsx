@@ -89,16 +89,20 @@ export default function AboutPage() {
 
       {/* 03 load 公式 */}
       <section id="load">
-        <SecHead num="03">“负载高”怎么算 — 双段阈值</SecHead>
+        <SecHead num="03">“负载高”怎么算 — 绝对阈值</SecHead>
         <div data-testid="about-load-formula" className="bg-surface-2 border border-border rounded-xl p-4">
           <code className="font-mono text-[14px] text-accent block mb-2.5">
-            load_5m ≥ max(load_busy_min, load_busy_thr × nproc)
+            load_5m ≥ load_busy_min
           </code>
           <p className="text-fg-muted text-[13px]">
-            小核机看绝对下限 <span className="text-fg font-semibold">load_busy_min</span>(默 4);
-            大核机看比例 <span className="text-fg font-semibold">load_busy_thr × nproc</span>(默 0.1 × nproc),取较大者。
-            例:8 核机 <span className="text-fg font-semibold">load_5m ≥ 4</span> 即判负载高;
-            192 核机需 <span className="text-fg font-semibold">load_5m ≥ 19.2</span>。
+            只看 5 分钟平均负载的绝对值,与机器核数无关。默认
+            <span className="text-fg font-semibold"> load_busy_min = 2.0</span>,
+            意味着平均有 2 个任务持续在 R/D 状态即视为有压力。
+            <br />
+            <span className="text-fg-subtle">为何不按核数比例?</span>
+            测试机典型负载是少数核被打满(例:192 核机 4 核满载,
+            load_5m ≈ 4),比例阈值会把这种真实占用稀释成 0,
+            纯绝对值更贴合「这台是不是被人在用」的业务问题。
           </p>
         </div>
       </section>

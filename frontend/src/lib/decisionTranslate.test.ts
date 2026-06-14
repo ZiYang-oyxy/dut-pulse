@@ -91,51 +91,51 @@ describe("translateReason — STALE / UNREACH / signals", () => {
 });
 
 describe("translateReason — load decisions", () => {
-  it("translates BUSY (≥ max)", () => {
-    const r = translateReason("load_5m=3.20 ≥ max(4.0,0.1×32)=4.0 → BUSY");
+  it("translates BUSY", () => {
+    const r = translateReason("load_5m=3.20 ≥ 2.0 → BUSY");
     expect(r.matched).toBe(true);
     expect(r.kind).toBe("result");
     if (r.kind === "result") {
       expect(r.state).toBe("BUSY");
       expect(r.stateLabel).toBe("占用");
       expect(r.headline).toBe("有人正在跑高负载");
-      expect(r.trigger).toBe("5 分钟平均负载 3.2,已超过繁忙阈值 4(= 0.1 × 32 核)");
+      expect(r.trigger).toBe("5 分钟平均负载 3.2,已超过繁忙阈值 2");
     }
   });
 
-  it("translates OCCUPIED (< max)", () => {
-    const r = translateReason("load_5m=0.50 < max(4.0,0.1×32)=4.0 → OCCUPIED");
+  it("translates OCCUPIED", () => {
+    const r = translateReason("load_5m=0.50 < 2.0 → OCCUPIED");
     expect(r.matched).toBe(true);
     expect(r.kind).toBe("result");
     if (r.kind === "result") {
       expect(r.state).toBe("OCCUPIED");
       expect(r.stateLabel).toBe("在用");
       expect(r.headline).toBe("有人在用但负载不高");
-      expect(r.trigger).toBe("检测到有人在用,5 分钟平均负载 0.5 未到繁忙阈值 4(= 0.1 × 32 核)");
+      expect(r.trigger).toBe("检测到有人在用,5 分钟平均负载 0.5 未到繁忙阈值 2");
     }
   });
 
-  it("translates IDLE_R (≥ max)", () => {
-    const r = translateReason("load_5m=5.20 ≥ max(4.0,0.1×32)=4.0 → IDLE_R");
+  it("translates IDLE_R", () => {
+    const r = translateReason("load_5m=5.20 ≥ 2.0 → IDLE_R");
     expect(r.matched).toBe(true);
     expect(r.kind).toBe("result");
     if (r.kind === "result") {
       expect(r.state).toBe("IDLE_R");
       expect(r.stateLabel).toBe("空跑");
       expect(r.headline).toBe("没人用但负载在跑");
-      expect(r.trigger).toBe("5 分钟平均负载 5.2,超过繁忙阈值 4(= 0.1 × 32 核)");
+      expect(r.trigger).toBe("5 分钟平均负载 5.2,超过繁忙阈值 2");
     }
   });
 
-  it("translates FREE (< max)", () => {
-    const r = translateReason("load_5m=0.05 < max(4.0,0.1×32)=4.0 → FREE");
+  it("translates FREE", () => {
+    const r = translateReason("load_5m=0.05 < 2.0 → FREE");
     expect(r.matched).toBe(true);
     expect(r.kind).toBe("result");
     if (r.kind === "result") {
       expect(r.state).toBe("FREE");
       expect(r.stateLabel).toBe("空闲");
       expect(r.headline).toBe("没人用且负载低");
-      expect(r.trigger).toBe("5 分钟平均负载 0.05,低于繁忙阈值 4(= 0.1 × 32 核)");
+      expect(r.trigger).toBe("5 分钟平均负载 0.05,低于繁忙阈值 2");
     }
   });
 
@@ -149,13 +149,11 @@ describe("translateReason — load decisions", () => {
     }
   });
 
-  it("normalises floating-point thresholds (0.1 × 192 = 19.20000…)", () => {
-    const r = translateReason(
-      "load_5m=0.89 < max(4.0,0.1×192)=19.200000000000003 → FREE",
-    );
+  it("normalises floating-point thresholds", () => {
+    const r = translateReason("load_5m=0.89 < 2.000000000001 → FREE");
     expect(r.matched).toBe(true);
     if (r.kind === "result") {
-      expect(r.trigger).toBe("5 分钟平均负载 0.89,低于繁忙阈值 19.2(= 0.1 × 192 核)");
+      expect(r.trigger).toBe("5 分钟平均负载 0.89,低于繁忙阈值 2");
     }
   });
 

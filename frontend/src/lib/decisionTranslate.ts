@@ -156,33 +156,27 @@ const matchTmux: Match = (raw) => {
 
 type LoadState = "BUSY" | "OCCUPIED" | "IDLE_R" | "FREE";
 
-function loadTriggerText(
-  state: LoadState,
-  load: string,
-  thr: string,
-  factor: string,
-  nproc: string,
-): string {
+function loadTriggerText(state: LoadState, load: string, thr: string): string {
   const loadFmt = fmtNum(load);
-  const thrExpr = `${fmtNum(thr)}(= ${fmtNum(factor)} × ${nproc} 核)`;
+  const thrFmt = fmtNum(thr);
   switch (state) {
     case "BUSY":
-      return `5 分钟平均负载 ${loadFmt},已超过繁忙阈值 ${thrExpr}`;
+      return `5 分钟平均负载 ${loadFmt},已超过繁忙阈值 ${thrFmt}`;
     case "OCCUPIED":
-      return `检测到有人在用,5 分钟平均负载 ${loadFmt} 未到繁忙阈值 ${thrExpr}`;
+      return `检测到有人在用,5 分钟平均负载 ${loadFmt} 未到繁忙阈值 ${thrFmt}`;
     case "IDLE_R":
-      return `5 分钟平均负载 ${loadFmt},超过繁忙阈值 ${thrExpr}`;
+      return `5 分钟平均负载 ${loadFmt},超过繁忙阈值 ${thrFmt}`;
     case "FREE":
-      return `5 分钟平均负载 ${loadFmt},低于繁忙阈值 ${thrExpr}`;
+      return `5 分钟平均负载 ${loadFmt},低于繁忙阈值 ${thrFmt}`;
   }
 }
 
-// load_5m=3.20 ≥ max(4.0,0.1×32)=4.0 → BUSY
-// captures: [load, op, busy_min(ignored), factor, nproc, thr, state]
+// 新格式:load_5m=1120.14 ≥ 2.0 → BUSY
+// captures: [load, op, thr, state]
 const matchLoadFull: Match = (raw) => {
-  const m = /^load_5m=([\d.]+) ([≥<]) max\(([\d.]+),([\d.]+)×(\d+)\)=([\d.]+) → (BUSY|OCCUPIED|IDLE_R|FREE)$/.exec(raw);
+  const m = /^load_5m=([\d.]+) ([≥<]) ([\d.]+) → (BUSY|OCCUPIED|IDLE_R|FREE)$/.exec(raw);
   if (!m) return null;
-  const [, load, , , factor, nproc, thr, stateStr] = m;
+  const [, load, , thr, stateStr] = m;
   const state = stateStr as LoadState;
   return {
     kind: "result",
@@ -192,7 +186,7 @@ const matchLoadFull: Match = (raw) => {
     state,
     stateLabel: STATE_INFO[state].label,
     headline: STATE_HEADLINE[state],
-    trigger: loadTriggerText(state, load, thr, factor, nproc),
+    trigger: loadTriggerText(state, load, thr),
   };
 };
 

@@ -20,7 +20,7 @@ describe("AboutPage", () => {
     expect(screen.getByTestId("about-logic")).toBeInTheDocument();
     expect(screen.getByTestId("state-decision-flow")).toBeInTheDocument();
     expect(screen.getByTestId("about-load-formula")).toHaveTextContent(
-      "load_5m ≥ max(load_busy_min, load_busy_thr × nproc)",
+      "load_5m ≥ load_busy_min",
     );
     expect(screen.getByTestId("about-settings-link")).toHaveAttribute("href", "/settings");
   });

@@ -14,14 +14,14 @@ describe("DecisionPanel", () => {
         reasons={[
           "1 tmux/screen session(s) active",
           "2 pts user(s) but min_idle=9000s > 30m → treated as no one",
-          "load_5m=0.38 < max(4.0,0.1×190)=19.0 → OCCUPIED",
+          "load_5m=0.38 < 2.0 → OCCUPIED",
         ]}
       />,
     );
     const panel = screen.getByTestId("decision-panel");
     expect(panel).toHaveTextContent("有人在用但负载不高");
     expect(panel).toHaveTextContent("检测到有人在用");
-    expect(panel).toHaveTextContent("19");
+    expect(panel).toHaveTextContent("0.38");
     const ul = panel.querySelector("ul")!;
     expect(ul.querySelectorAll("li")).toHaveLength(2);
     expect(ul.textContent ?? "").not.toContain("→ OCCUPIED");
@@ -35,7 +35,7 @@ describe("DecisionPanel", () => {
         state="BUSY"
         reasons={[
           "weird new format X-42",
-          "load_5m=3.20 ≥ max(4.0,0.1×32)=4.0 → BUSY",
+          "load_5m=3.20 ≥ 2.0 → BUSY",
         ]}
       />,
     );
@@ -54,7 +54,7 @@ describe("DecisionPanel", () => {
     render(
       <DecisionPanel
         state="OCCUPIED"
-        reasons={["load_5m=0.38 < max(4.0,0.1×190)=19.0 → OCCUPIED"]}
+        reasons={["load_5m=0.38 < 2.0 → OCCUPIED"]}
       />,
     );
     const card = screen.getByTestId("decision-panel").firstElementChild as HTMLElement;
@@ -83,7 +83,7 @@ describe("DecisionPanel", () => {
         state="BUSY"
         reasons={[
           "no login for 9d ≥ 7d → STALE",
-          "load_5m=3.20 ≥ max(4.0,0.1×32)=4.0 → BUSY",
+          "load_5m=3.20 ≥ 2.0 → BUSY",
         ]}
       />,
     );
