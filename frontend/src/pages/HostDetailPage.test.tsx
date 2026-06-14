@@ -52,6 +52,14 @@ const HOST_DETAIL = {
   ],
 };
 
+function deferred<T = void>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
 beforeEach(() => {
   Object.defineProperty(window, "localStorage", {
     configurable: true,
@@ -140,6 +148,37 @@ test("Sample Now triggers POST and refetches", async () => {
   const btn = await screen.findByTestId("sample-now-btn");
   await userEvent.click(btn);
   await waitFor(() => expect(posted).toBe(1));
+});
+
+test("Sample Now button stays disabled until backend and refresh complete", async () => {
+  const backendDone = deferred();
+  const refreshDone = deferred();
+  let detailGets = 0;
+  server.use(
+    http.get("/api/hosts/7", async () => {
+      detailGets++;
+      if (detailGets > 1) await refreshDone.promise;
+      return HttpResponse.json(HOST_DETAIL);
+    }),
+    http.post("/api/hosts/7/sample-now", async () => {
+      await backendDone.promise;
+      return HttpResponse.json({ ok: true, state: "FREE", ts: 1, error: null });
+    }),
+  );
+  renderWithProviders(<App />, { route: "/hosts/7" });
+
+  const btn = await screen.findByTestId("sample-now-btn");
+  await userEvent.click(btn);
+  await waitFor(() => expect(btn).toBeDisabled());
+  expect(btn).toHaveTextContent("采样中");
+
+  backendDone.resolve();
+  await waitFor(() => expect(detailGets).toBe(2));
+  expect(btn).toBeDisabled();
+
+  refreshDone.resolve();
+  await waitFor(() => expect(btn).not.toBeDisabled());
+  expect(btn).toHaveTextContent("立即采样");
 });
 
 test("404 shows friendly Chinese message instead of `host api 404` (P2-10)", async () => {

@@ -885,8 +885,18 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
 
         sched = getattr(app.state, "scheduler", None)
         if sched is not None:
-            await sched.enqueue_priority(host_id)
-            return {"queued": True, "host_id": host_id}
+            res = await sched.sample_now(host_id)
+            if res is None:
+                raise HTTPException(404, "host not found")
+            return {
+                "queued": False,
+                "host_id": res.host_id,
+                "state": res.state,
+                "stale": res.stale,
+                "sample_id": res.sample_id,
+                "error": res.error,
+                "reasons": res.reasons,
+            }
 
         # 无 scheduler(DUT_PULSE_SCHED=0):同步采一次,便于本地起 read-only 也能 trigger。
         from backend.collector import sample_one

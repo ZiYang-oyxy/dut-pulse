@@ -11,6 +11,7 @@ Test-friendly entry points:
     await sched.start_workers(concurrency=N)   # 启动 worker 池(start() 会调用)
     await sched.tick_once()                     # 把 enabled host 入队;返回入队数
     await sched.enqueue_priority(host_id)
+    await sched.sample_now(host_id)             # 入优先队列并等待采样落库
     await sched.drain_priority()                # 同步消化优先队列(workers 未启动时使用)
     await sched.wait_idle()                     # 测试辅助:等所有队列+inflight 排空
 """
@@ -29,7 +30,7 @@ from typing import Any
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from backend.backoff import next_due_ts
-from backend.collector import sample_many, sample_one
+from backend.collector import SampleResult, sample_many, sample_one
 from backend.repo import Repo
 from backend.ssh_runner import SshExecutor
 
@@ -47,6 +48,15 @@ class TickResult:
     elapsed_sec: float
 
 
+@dataclass(slots=True)
+class _PriorityJob:
+    host_id: int
+    future: asyncio.Future[SampleResult | None] | None = None
+
+
+_QueuedHost = int | _PriorityJob
+
+
 class Scheduler:
     def __init__(
         self,
@@ -60,7 +70,7 @@ class Scheduler:
         self._repo: Repo = repo
         self._aps: AsyncIOScheduler | None = None
         self._normal_q: asyncio.Queue[int] = asyncio.Queue()
-        self._priority_q: asyncio.Queue[int] = asyncio.Queue()
+        self._priority_q: asyncio.Queue[_QueuedHost] = asyncio.Queue()
         self._inflight: set[int] = set()
         self._workers: list[asyncio.Task[None]] = []
         self._idle_event: asyncio.Event = asyncio.Event()
@@ -150,19 +160,33 @@ class Scheduler:
         return await self._tick_job()
 
     async def enqueue_priority(self, host_id: int) -> None:
+        self._enqueue_priority(_PriorityJob(host_id))
+
+    async def sample_now(self, host_id: int) -> SampleResult | None:
+        """Queue a priority sample and wait until the worker has persisted it."""
+        if not self._workers:
+            return await self._priority_one(host_id)
+
+        fut: asyncio.Future[SampleResult | None] = asyncio.get_running_loop().create_future()
+        self._enqueue_priority(_PriorityJob(host_id, fut))
+        return await fut
+
+    def _enqueue_priority(self, item: _PriorityJob) -> None:
+        host_id = item.host_id
         if self._workers:
             if host_id not in self._inflight:
                 self._inflight.add(host_id)
             self._idle_event.clear()
-            self._priority_q.put_nowait(host_id)
+            self._priority_q.put_nowait(item)
         else:
-            self._priority_q.put_nowait(host_id)
+            self._priority_q.put_nowait(item)
 
     async def drain_priority(self) -> int:
         """同步消化 priority 队列(workers 未启动时使用)。"""
         count = 0
         while not self._priority_q.empty():
-            hid = self._priority_q.get_nowait()
+            item = self._priority_q.get_nowait()
+            hid = item.host_id if isinstance(item, _PriorityJob) else item
             await self._priority_one(hid)
             count += 1
         return count
@@ -170,7 +194,7 @@ class Scheduler:
     async def wait_idle(self) -> None:
         await self._idle_event.wait()
 
-    async def _next_host(self) -> int:
+    async def _next_host(self) -> _QueuedHost:
         while True:
             if not self._priority_q.empty():
                 return self._priority_q.get_nowait()
@@ -184,13 +208,23 @@ class Scheduler:
     async def _worker(self) -> None:
         while True:
             hid: int | None = None
+            future: asyncio.Future[SampleResult | None] | None = None
             try:
-                hid = await self._next_host()
+                item = await self._next_host()
+                if isinstance(item, _PriorityJob):
+                    hid = item.host_id
+                    future = item.future
+                else:
+                    hid = item
                 self._idle_event.clear()
-                await self._priority_one(hid)
+                result = await self._priority_one(hid)
+                if future is not None and not future.done():
+                    future.set_result(result)
             except asyncio.CancelledError:
                 raise
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
+                if future is not None and not future.done():
+                    future.set_exception(exc)
                 log.exception("worker error")
             finally:
                 if hid is not None:
@@ -238,11 +272,11 @@ class Scheduler:
             self._idle_event.clear()
             return TickResult(sampled=len(picked), elapsed_sec=self._time() - t0)
 
-    async def _priority_one(self, host_id: int) -> None:
+    async def _priority_one(self, host_id: int) -> SampleResult | None:
         await self._ensure_repo()
         host = await self._repo.get_host(host_id)
         if host is None:
-            return
+            return None
         cfg = await self._repo.get_all_settings()
         result = await sample_one(host, self.executor, self._repo, cfg, now=int(self._time()))
         if result.state in ("UNREACH", "AUTHFAIL"):
@@ -250,6 +284,7 @@ class Scheduler:
             self._backoff[host_id] = (fails + 1, int(self._time()))
         else:
             self._backoff.pop(host_id, None)
+        return result
 
     async def _prune_job(self) -> dict[str, Any]:
         await self._ensure_repo()

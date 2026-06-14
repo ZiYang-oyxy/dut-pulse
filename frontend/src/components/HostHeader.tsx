@@ -93,11 +93,13 @@ export function HostHeader({ host }: Props) {
   const toast = useToast();
   const m = useMutation({
     mutationFn: () => sampleNow(host.id),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["host", host.id] });
-      qc.invalidateQueries({ queryKey: ["hosts"] });
-      qc.invalidateQueries({ queryKey: ["summary"] });
-      toast.success("已触发立即采样");
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["host", host.id] }),
+        qc.invalidateQueries({ queryKey: ["hosts"] }),
+        qc.invalidateQueries({ queryKey: ["summary"] }),
+      ]);
+      toast.success("采样已完成");
     },
     onError: (err) => {
       const msg =
