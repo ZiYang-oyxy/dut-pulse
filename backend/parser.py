@@ -71,6 +71,45 @@ def parse_nproc(text: str) -> int | None:
     return int(s) if s.isdigit() else None
 
 
+def _parse_proc_stat_cpu(text: str) -> tuple[float, float] | None:
+    for line in (text or "").splitlines():
+        parts = line.split()
+        if not parts or parts[0] != "cpu" or len(parts) < 5:
+            continue
+        try:
+            values = [float(p) for p in parts[1:]]
+        except ValueError:
+            return None
+        total = sum(values)
+        idle = values[3] + (values[4] if len(values) > 4 else 0.0)
+        return (idle, total)
+    return None
+
+
+def parse_cpu_idle_pct(text: str) -> float | None:
+    """Parse two `/proc/stat` cpu lines and return idle percentage for the interval."""
+    if not text:
+        return None
+    snapshots: list[tuple[float, float]] = []
+    for line in text.splitlines():
+        if not line.startswith("cpu "):
+            continue
+        snap = _parse_proc_stat_cpu(line)
+        if snap is not None:
+            snapshots.append(snap)
+        if len(snapshots) == 2:
+            break
+    if len(snapshots) < 2:
+        return None
+    idle0, total0 = snapshots[0]
+    idle1, total1 = snapshots[1]
+    total_delta = total1 - total0
+    if total_delta <= 0:
+        return None
+    idle_delta = max(0.0, idle1 - idle0)
+    return round(max(0.0, min(100.0, idle_delta / total_delta * 100.0)), 2)
+
+
 _DF_PCT_RE: Final[re.Pattern[str]] = re.compile(r"(\d+)%")
 
 
@@ -465,6 +504,7 @@ class ParsedSample:
     load_5m: float | None
     nproc: int | None
     load_ratio: float | None
+    cpu_idle_pct: float | None
     disk_root_pct: int | None
     mem_used_pct: float | None
     active_users: int
@@ -507,6 +547,7 @@ def parse_all(
     hostname = parts.get("HOST", "").strip().splitlines()[0] if parts.get("HOST") else None
     load_5m, _users_uptime = parse_uptime(parts.get("UPTIME", ""))
     nproc = parse_nproc(parts.get("NPROC", ""))
+    cpu_idle_pct = parse_cpu_idle_pct(parts.get("CPU", ""))
     disk = parse_df(parts.get("DF", ""))
     mem = parse_mem(parts.get("MEM", ""))
 
@@ -547,6 +588,7 @@ def parse_all(
         load_5m=load_5m,
         nproc=nproc,
         load_ratio=load_ratio,
+        cpu_idle_pct=cpu_idle_pct,
         disk_root_pct=disk,
         mem_used_pct=mem,
         active_users=who_summary.active_users,

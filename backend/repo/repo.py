@@ -308,13 +308,14 @@ class PgRepo:
                 """
                 INSERT INTO host_latest(
                   host_id, ts, state, reachable, load_5m, nproc, load_ratio,
-                  disk_root_pct, mem_used_pct, active_users, min_idle_sec,
+                  cpu_idle_pct, disk_root_pct, mem_used_pct, active_users, min_idle_sec,
                   top_user, top_user_from
-                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
                 ON CONFLICT(host_id) DO UPDATE SET
                   ts=EXCLUDED.ts, state=EXCLUDED.state, reachable=EXCLUDED.reachable,
                   load_5m=EXCLUDED.load_5m, nproc=EXCLUDED.nproc,
-                  load_ratio=EXCLUDED.load_ratio, disk_root_pct=EXCLUDED.disk_root_pct,
+                  load_ratio=EXCLUDED.load_ratio, cpu_idle_pct=EXCLUDED.cpu_idle_pct,
+                  disk_root_pct=EXCLUDED.disk_root_pct,
                   mem_used_pct=EXCLUDED.mem_used_pct, active_users=EXCLUDED.active_users,
                   min_idle_sec=EXCLUDED.min_idle_sec, top_user=EXCLUDED.top_user,
                   top_user_from=EXCLUDED.top_user_from
@@ -326,6 +327,7 @@ class PgRepo:
                 fields.get("load_5m"),
                 fields.get("nproc"),
                 fields.get("load_ratio"),
+                fields.get("cpu_idle_pct"),
                 fields.get("disk_root_pct"),
                 fields.get("mem_used_pct"),
                 fields.get("active_users"),
@@ -468,8 +470,7 @@ class PgRepo:
         raw_cutoff = now - raw_keep_h * 3600
         async with self.pool.acquire() as c:
             res = await c.execute(
-                "UPDATE samples SET raw_excerpt = NULL "
-                "WHERE raw_excerpt IS NOT NULL AND ts < $1",
+                "UPDATE samples SET raw_excerpt = NULL WHERE raw_excerpt IS NOT NULL AND ts < $1",
                 raw_cutoff,
             )
         try:

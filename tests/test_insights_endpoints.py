@@ -62,9 +62,7 @@ async def _insert_sessions(repo, host_id: int, sessions: list[dict]) -> None:
 async def _insert_boots(repo, host_id: int, boots: list[int]) -> None:
     async with repo.pool.acquire() as c:
         for ts in boots:
-            await c.execute(
-                "INSERT INTO boots(host_id, boot_ts) VALUES($1,$2)", host_id, ts
-            )
+            await c.execute("INSERT INTO boots(host_id, boot_ts) VALUES($1,$2)", host_id, ts)
 
 
 async def test_utilization_basic_ratios(app_client, pg_repo):
@@ -120,17 +118,13 @@ async def test_utilization_facet_filter(app_client, pg_repo):
         pg_repo, ssh_target="root@4.4.4.4", hostname="dev-1", category="dev", tags=["b"]
     )
 
-    r = await client.get(
-        "/api/insights/utilization", params={"window": "7d", "category": "prod"}
-    )
+    r = await client.get("/api/insights/utilization", params={"window": "7d", "category": "prod"})
     assert r.status_code == 200
     rows = r.json()["rows"]
     assert len(rows) == 1
     assert rows[0]["hostname"] == "prod-1"
 
-    r = await client.get(
-        "/api/insights/utilization", params={"window": "7d", "tag": "b"}
-    )
+    r = await client.get("/api/insights/utilization", params={"window": "7d", "tag": "b"})
     rows = r.json()["rows"]
     assert len(rows) == 1
     assert rows[0]["hostname"] == "dev-1"
@@ -146,8 +140,8 @@ async def test_utilization_top_user_and_reboots(app_client, pg_repo):
         h,
         [
             {"user": "alice", "login_ts": now - 7200, "logout_ts": now - 3600},  # 1h
-            {"user": "alice", "login_ts": now - 1800, "logout_ts": None},        # 0.5h+ 至 now
-            {"user": "bob", "login_ts": now - 60, "logout_ts": None},            # 1min
+            {"user": "alice", "login_ts": now - 1800, "logout_ts": None},  # 0.5h+ 至 now
+            {"user": "bob", "login_ts": now - 60, "logout_ts": None},  # 1min
         ],
     )
     await _insert_boots(pg_repo, h, [now - 3600, now - 1800])

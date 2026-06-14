@@ -30,6 +30,15 @@ from backend.version import __version__
 log = logging.getLogger("dut_pulse.app")
 
 
+def _cpu_busy_pct(cpu_idle_pct: Any) -> Any:
+    # 唯一来源:/proc/stat 双采样(parser.parse_cpu_idle_pct)。
+    # 早期版本曾用 load_5m/nproc×100 兜底,但 load 包含 D 状态、且会被大机器稀释,
+    # 不是真实 CPU 占用率,会误导用户(192 核机 load=1120 会被算成 100%)。
+    if cpu_idle_pct is None:
+        return None
+    return round(max(0.0, min(100.0, 100.0 - float(cpu_idle_pct))), 1)
+
+
 def _make_lifespan(dsn: str):
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -118,8 +127,13 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
             )
 
         counts = {
-            "BUSY": 0, "OCCUPIED": 0, "IDLE_R": 0, "FREE": 0,
-            "UNREACH": 0, "AUTHFAIL": 0, "STALE": 0,
+            "BUSY": 0,
+            "OCCUPIED": 0,
+            "IDLE_R": 0,
+            "FREE": 0,
+            "UNREACH": 0,
+            "AUTHFAIL": 0,
+            "STALE": 0,
         }
         last_sample_ts: int | None = None
         for r in rows:
@@ -231,6 +245,7 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
                 f"SELECT h.*, hl.ts AS latest_ts, hl.state AS latest_state, "
                 f"hl.reachable AS latest_reachable, hl.load_5m AS latest_load_5m, "
                 f"hl.nproc AS latest_nproc, hl.load_ratio AS latest_load_ratio, "
+                f"hl.cpu_idle_pct AS latest_cpu_idle_pct, "
                 f"hl.disk_root_pct AS latest_disk_root_pct, "
                 f"hl.mem_used_pct AS latest_mem_used_pct, "
                 f"hl.active_users AS latest_active_users, "
@@ -356,11 +371,6 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
             stale_threshold = _stale_days * 86400
 
         # ---- assemble output (契约对齐 backend.api.hosts) ----
-        def _cpu_busy_pct(load_5m: Any, nproc: Any) -> Any:
-            if load_5m is None or nproc is None or not nproc:
-                return None
-            return round(min(100.0, (load_5m / nproc) * 100.0), 1)
-
         hosts_out: list[dict[str, Any]] = []
         for r in host_rows:
             d = dict(r)
@@ -387,7 +397,7 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
                 "top_user": d.get("latest_top_user"),
                 "top_user_from": d.get("latest_top_user_from"),
                 "disk_root_pct": d.get("latest_disk_root_pct"),
-                "cpu_busy_pct": _cpu_busy_pct(d.get("latest_load_5m"), d.get("latest_nproc")),
+                "cpu_busy_pct": _cpu_busy_pct(d.get("latest_cpu_idle_pct")),
                 "mem_used_pct": d.get("latest_mem_used_pct"),
                 "last_login_ts": ll,
             }
@@ -529,11 +539,6 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
             except (ValueError, TypeError):
                 reasons = []
 
-        def _cpu_busy_pct(load_5m: Any, nproc: Any) -> Any:
-            if load_5m is None or nproc is None or not nproc:
-                return None
-            return round(min(100.0, (load_5m / nproc) * 100.0), 1)
-
         kpi = {
             "load_ratio": latest["load_ratio"] if latest else None,
             "load_5m": latest["load_5m"] if latest else None,
@@ -542,10 +547,7 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
             "min_idle_sec": latest["min_idle_sec"] if latest else None,
             "disk_root_pct": latest["disk_root_pct"] if latest else None,
             "disk_root_free_gb": None,
-            "cpu_busy_pct": _cpu_busy_pct(
-                latest["load_5m"] if latest else None,
-                latest["nproc"] if latest else None,
-            ),
+            "cpu_busy_pct": _cpu_busy_pct(latest["cpu_idle_pct"] if latest else None),
             "mem_used_pct": latest["mem_used_pct"] if latest else None,
             "users_7d": int(win_row["users"] or 0),
             "logins_7d": int(win_row["logins"] or 0),
@@ -698,16 +700,10 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
         if window not in WINDOW_SEC:
             raise HTTPException(422, f"invalid window: {window}")
         ws, we = window_bounds(window)
-        facet_sql, facet_args, _ = build_facet_clause(
-            category, group, tag, q, next_arg_idx=3
-        )
+        facet_sql, facet_args, _ = build_facet_clause(category, group, tag, q, next_arg_idx=3)
         async with repo.pool.acquire() as c:
-            db_rows = await c.fetch(
-                build_utilization_sql(facet_sql), ws, we, *facet_args
-            )
-            top_user_rows = await c.fetch(
-                build_top_users_sql(facet_sql), ws, we, *facet_args
-            )
+            db_rows = await c.fetch(build_utilization_sql(facet_sql), ws, we, *facet_args)
+            top_user_rows = await c.fetch(build_top_users_sql(facet_sql), ws, we, *facet_args)
         rows_dicts = [dict(r) for r in db_rows]
         api_rows = [row_to_utilization(r, WINDOW_SEC[window]) for r in rows_dicts]
         summary_obj = aggregate_summary(rows_dicts, WINDOW_SEC[window])
@@ -751,9 +747,7 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
         ws, we = window_bounds(window)
         # 中控机本地时区(systemd 容器里通常是 Asia/Shanghai)
         tz = os.environ.get("DUT_PULSE_TZ", "Asia/Shanghai")
-        facet_sql, facet_args, _ = build_facet_clause(
-            category, group, tag, q, next_arg_idx=4
-        )
+        facet_sql, facet_args, _ = build_facet_clause(category, group, tag, q, next_arg_idx=4)
         sql = build_heatmap_sql(facet_sql)
         async with repo.pool.acquire() as c:
             db_rows = await c.fetch(sql, ws, we, tz, *facet_args)
@@ -788,9 +782,7 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
             raise HTTPException(422, f"invalid window: {window}")
         ws, we = window_bounds(window)
         tz = os.environ.get("DUT_PULSE_TZ", "Asia/Shanghai")
-        facet_sql, facet_args, _ = build_facet_clause(
-            category, group, tag, q, next_arg_idx=4
-        )
+        facet_sql, facet_args, _ = build_facet_clause(category, group, tag, q, next_arg_idx=4)
         sql = build_daily_sql(facet_sql)
         async with repo.pool.acquire() as c:
             db_rows = await c.fetch(sql, ws, we, tz, *facet_args)
@@ -833,28 +825,16 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
         ws, we = window_bounds(window)
         tz = os.environ.get("DUT_PULSE_TZ", "Asia/Shanghai")
 
-        u_facet_sql, u_facet_args, _ = build_facet_clause(
-            category, group, tag, q, next_arg_idx=3
-        )
-        h_facet_sql, h_facet_args, _ = build_facet_clause(
-            category, group, tag, q, next_arg_idx=4
-        )
-        t_facet_sql, t_facet_args, _ = build_facet_clause(
-            category, group, tag, q, next_arg_idx=3
-        )
-        d_facet_sql, d_facet_args, _ = build_facet_clause(
-            category, group, tag, q, next_arg_idx=4
-        )
+        u_facet_sql, u_facet_args, _ = build_facet_clause(category, group, tag, q, next_arg_idx=3)
+        h_facet_sql, h_facet_args, _ = build_facet_clause(category, group, tag, q, next_arg_idx=4)
+        t_facet_sql, t_facet_args, _ = build_facet_clause(category, group, tag, q, next_arg_idx=3)
+        d_facet_sql, d_facet_args, _ = build_facet_clause(category, group, tag, q, next_arg_idx=4)
 
         async with repo.pool.acquire() as c:
             util_rows = await c.fetch(build_utilization_sql(u_facet_sql), ws, we, *u_facet_args)
-            heat_rows = await c.fetch(
-                build_heatmap_sql(h_facet_sql), ws, we, tz, *h_facet_args
-            )
+            heat_rows = await c.fetch(build_heatmap_sql(h_facet_sql), ws, we, tz, *h_facet_args)
             top_user_rows = await c.fetch(build_top_users_sql(t_facet_sql), ws, we, *t_facet_args)
-            daily_rows = await c.fetch(
-                build_daily_sql(d_facet_sql), ws, we, tz, *d_facet_args
-            )
+            daily_rows = await c.fetch(build_daily_sql(d_facet_sql), ws, we, tz, *d_facet_args)
 
         rows_dicts = [dict(r) for r in util_rows]
         api_rows = [row_to_utilization(r, WINDOW_SEC[window]) for r in rows_dicts]

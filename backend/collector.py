@@ -30,6 +30,8 @@ AGG_CMD: str = (
     'echo "===HOST==="; hostname; '
     'echo "===UPTIME==="; uptime; '
     'echo "===NPROC==="; nproc; '
+    'echo "===CPU==="; '
+    "grep '^cpu ' /proc/stat; sleep 1; grep '^cpu ' /proc/stat; "
     'echo "===WHO==="; who; '
     'echo "===W==="; w -h; '
     'echo "===DF==="; df -P /; '
@@ -213,6 +215,7 @@ async def _sample_one_inner(
                 load_5m=None,
                 nproc=None,
                 load_ratio=None,
+                cpu_idle_pct=None,
                 disk_root_pct=None,
                 mem_used_pct=None,
                 active_users=0,
@@ -248,6 +251,7 @@ async def _sample_one_inner(
             load_5m=parsed.load_5m,
             nproc=parsed.nproc,
             load_ratio=parsed.load_ratio,
+            cpu_idle_pct=parsed.cpu_idle_pct,
             mem_used_pct=parsed.mem_used_pct,
             disk_root_pct=parsed.disk_root_pct,
             active_users=parsed.active_users,
@@ -269,6 +273,7 @@ async def _sample_one_inner(
             load_5m=parsed.load_5m,
             nproc=parsed.nproc,
             load_ratio=parsed.load_ratio,
+            cpu_idle_pct=parsed.cpu_idle_pct,
             disk_root_pct=parsed.disk_root_pct,
             mem_used_pct=parsed.mem_used_pct,
             active_users=parsed.active_users,

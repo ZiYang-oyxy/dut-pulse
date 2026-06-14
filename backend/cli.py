@@ -314,6 +314,14 @@ def _level_ansi(pct: float | None, kind: str) -> tuple[str, bool]:
     return ("", False)
 
 
+def _cpu_busy_pct(cpu_idle_pct: Any, load_5m: Any, nproc: Any) -> Any:
+    if cpu_idle_pct is not None:
+        return round(max(0.0, min(100.0, 100.0 - float(cpu_idle_pct))), 1)
+    if load_5m is None or nproc is None or not nproc:
+        return None
+    return round(min(100.0, (load_5m / nproc) * 100.0), 1)
+
+
 def _state_block_rgb(s: str) -> tuple[int, int, int] | None:
     rgb_map = {
         "BUSY": (0xFF, 0x55, 0x77),
@@ -488,6 +496,7 @@ async def _fetch_dashboard_items(
             SELECT h.*, hl.ts AS latest_ts, hl.state AS latest_state,
                    hl.load_5m AS latest_load_5m, hl.nproc AS latest_nproc,
                    hl.load_ratio AS latest_load_ratio,
+                   hl.cpu_idle_pct AS latest_cpu_idle_pct,
                    hl.disk_root_pct AS latest_disk_root_pct,
                    hl.mem_used_pct AS latest_mem_used_pct,
                    hl.active_users AS latest_active_users,
@@ -558,11 +567,6 @@ async def _fetch_dashboard_items(
         )
     stale_threshold = stale_days * 86400
 
-    def _cpu_busy_pct(load_5m: Any, nproc: Any) -> Any:
-        if load_5m is None or nproc is None or not nproc:
-            return None
-        return round(min(100.0, (load_5m / nproc) * 100.0), 1)
-
     items: list[dict[str, Any]] = []
     for r in host_rows:
         d = dict(r)
@@ -599,7 +603,9 @@ async def _fetch_dashboard_items(
                     "disk_root_pct": d.get("latest_disk_root_pct"),
                     "mem_used_pct": d.get("latest_mem_used_pct"),
                     "cpu_busy_pct": _cpu_busy_pct(
-                        d.get("latest_load_5m"), d.get("latest_nproc")
+                        d.get("latest_cpu_idle_pct"),
+                        d.get("latest_load_5m"),
+                        d.get("latest_nproc"),
                     ),
                     "last_login_ts": ll,
                 },
@@ -776,12 +782,16 @@ def cmd_prune(args: argparse.Namespace) -> int:
         )
 
     res = _run(_dsn(args), _do)
-    out = res if isinstance(res, dict) else {
-        "deleted_samples": getattr(res, "deleted_samples", 0),
-        "stripped_raw": getattr(res, "stripped_raw", 0),
-        "deleted_state_changes": getattr(res, "deleted_state_changes", 0),
-        "deleted_sessions": getattr(res, "deleted_sessions", 0),
-    }
+    out = (
+        res
+        if isinstance(res, dict)
+        else {
+            "deleted_samples": getattr(res, "deleted_samples", 0),
+            "stripped_raw": getattr(res, "stripped_raw", 0),
+            "deleted_state_changes": getattr(res, "deleted_state_changes", 0),
+            "deleted_sessions": getattr(res, "deleted_sessions", 0),
+        }
+    )
     print(json.dumps(out, indent=2))
     return 0
 

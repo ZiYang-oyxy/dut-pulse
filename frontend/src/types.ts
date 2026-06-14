@@ -132,7 +132,7 @@ export interface HostDetail {
 }
 
 export interface Settings {
-  load_busy_thr: number;
+  load_busy_min: number;
   active_idle_min: number;
   stale_days: number;
   sample_interval_sec: number;

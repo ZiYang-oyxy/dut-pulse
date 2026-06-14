@@ -2,6 +2,7 @@
 
 每个 key 一把锁,首次并发只建一条连接;run() 失败即丢弃缓存连接,下次重建。
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -21,14 +22,22 @@ async def _default_connector(target: str, jump_target: str | None, timeout: floa
 
     user, host, port = parse_target(target)
     kwargs: dict[str, Any] = dict(
-        host=host, port=port, username=user, known_hosts=None,
-        connect_timeout=timeout, login_timeout=timeout,
+        host=host,
+        port=port,
+        username=user,
+        known_hosts=None,
+        connect_timeout=timeout,
+        login_timeout=timeout,
     )
     if jump_target is not None:
         ju, jh, jp = parse_target(jump_target)
         jump = await asyncssh.connect(
-            host=jh, port=jp, username=ju, known_hosts=None,
-            connect_timeout=timeout, login_timeout=timeout,
+            host=jh,
+            port=jp,
+            username=ju,
+            known_hosts=None,
+            connect_timeout=timeout,
+            login_timeout=timeout,
         )
         kwargs["tunnel"] = jump
     else:

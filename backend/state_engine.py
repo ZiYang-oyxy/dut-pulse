@@ -108,30 +108,21 @@ def decide_state(
         reasons.append("no usable signals → UNREACH")
         return StateDecision(state="UNREACH", stale=stale, reasons=reasons)
 
-    busy_thr: float = float(config.get("load_busy_thr", 0.1))
-    busy_min: float = float(config.get("load_busy_min", 4.0))
+    busy_min: float = float(config.get("load_busy_min", 2.0))
     active_idle_min: int = int(config.get("active_idle_min", 30))
 
-    # 双段:load_5m ≥ max(busy_min, busy_thr * nproc)
-    # nproc 或 load_5m 缺失退回 ratio-only(load_ratio ≥ busy_thr),
-    # 仍可工作但不带绝对下限。
+    # 纯绝对阈值:load_5m ≥ busy_min
+    # 设计动机:测试机典型工作负载是「少数核被打满」,比例阈值会被大机器稀释成 0
+    # (e.g. 192 核机 4 核满载,load_5m≈4,load_5m/nproc≈0.02),所以只看绝对值。
+    # load_5m 缺失视作无信号:不兜底,因为没有 load 就证明不了「有压力」。
     has_load = False
-    busy_load_thr: float | None = None
-    if parsed.load_5m is not None and parsed.nproc and parsed.nproc > 0:
-        busy_load_thr = max(busy_min, busy_thr * parsed.nproc)
-        has_load = parsed.load_5m >= busy_load_thr
-    elif parsed.load_ratio is not None:
-        has_load = parsed.load_ratio >= busy_thr
+    if parsed.load_5m is not None:
+        has_load = parsed.load_5m >= busy_min
 
     in_use, in_use_reasons = _is_in_use(parsed, active_idle_min=active_idle_min)
     reasons.extend(in_use_reasons)
 
-    load_desc = (
-        f"load_5m={parsed.load_5m} {'≥' if has_load else '<'} "
-        f"max({busy_min},{busy_thr}×{parsed.nproc})={busy_load_thr}"
-        if busy_load_thr is not None
-        else f"load_ratio={parsed.load_ratio} thr={busy_thr}"
-    )
+    load_desc = f"load_5m={parsed.load_5m} {'≥' if has_load else '<'} {busy_min}"
 
     if in_use:
         if has_load:

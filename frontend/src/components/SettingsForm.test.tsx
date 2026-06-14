@@ -4,7 +4,7 @@ import { renderWithProviders } from "../test/render";
 import { SettingsForm } from "./SettingsForm";
 
 const DEFAULT_SETTINGS = {
-  load_busy_thr: 0.5,
+  load_busy_min: 2.0,
   active_idle_min: 30,
   stale_days: 7,
   sample_interval_sec: 60,
@@ -25,7 +25,7 @@ test("shows skeleton while loading then renders chinese labels", async () => {
   renderWithProviders(<SettingsForm />);
   expect(screen.getByTestId("settings-skeleton")).toBeInTheDocument();
   await waitFor(() => {
-    expect(screen.getByText("占用 负载阈值")).toBeInTheDocument();
+    expect(screen.getByText("占用 负载下限")).toBeInTheDocument();
   });
 });
 
@@ -34,7 +34,7 @@ test("loads and renders 8 number inputs + webhook_url", async () => {
   renderWithProviders(<SettingsForm />);
   await waitFor(() => {
     expect((screen.getByTestId("setting-stale_days") as HTMLInputElement).value).toBe("7");
-    expect((screen.getByTestId("setting-load_busy_thr") as HTMLInputElement).value).toBe("0.5");
+    expect((screen.getByTestId("setting-load_busy_min") as HTMLInputElement).value).toBe("2");
     expect((screen.getByTestId("setting-webhook_url") as HTMLInputElement).value).toBe("");
   });
 });
@@ -64,9 +64,9 @@ test("commits onBlur and shows success toast", async () => {
     }),
   );
   renderWithProviders(<SettingsForm />);
-  await screen.findByTestId("setting-load_busy_thr");
-  const input = screen.getByTestId("setting-load_busy_thr") as HTMLInputElement;
-  fireEvent.change(input, { target: { value: "2" } });
+  await screen.findByTestId("setting-load_busy_min");
+  const input = screen.getByTestId("setting-load_busy_min") as HTMLInputElement;
+  fireEvent.change(input, { target: { value: "3" } });
   fireEvent.blur(input);
   await waitFor(() => {
     expect(screen.getByTestId("settings-saved")).toHaveTextContent(/已保存/);

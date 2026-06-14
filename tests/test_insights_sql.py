@@ -53,9 +53,7 @@ def test_facet_clause_all_singletons():
 
 
 def test_facet_clause_multi_values():
-    sql, args, nxt = build_facet_clause(
-        ["c1", "c2"], ["g1"], ["t1", "t2"], None, next_arg_idx=1
-    )
+    sql, args, nxt = build_facet_clause(["c1", "c2"], ["g1"], ["t1", "t2"], None, next_arg_idx=1)
     assert "ANY($1::text[])" in sql
     assert "ANY($2::text[])" in sql
     assert "$3::jsonb" in sql
@@ -161,17 +159,13 @@ def test_heatmap_sql_uses_tz_param():
 
 
 def test_heatmap_row_to_cell():
-    cell = heatmap_row_to_cell(
-        {"dow": 2, "hour": 14, "occ_n": 40, "online_n": 100, "total_n": 110}
-    )
+    cell = heatmap_row_to_cell({"dow": 2, "hour": 14, "occ_n": 40, "online_n": 100, "total_n": 110})
     assert cell["dow"] == 2
     assert cell["hour"] == 14
     assert cell["occupancy_pct"] == 40.0
     assert cell["sample_count"] == 110
 
-    cell0 = heatmap_row_to_cell(
-        {"dow": 7, "hour": 3, "occ_n": 0, "online_n": 0, "total_n": 5}
-    )
+    cell0 = heatmap_row_to_cell({"dow": 7, "hour": 3, "occ_n": 0, "online_n": 0, "total_n": 5})
     assert cell0["occupancy_pct"] is None
 
 
@@ -301,9 +295,30 @@ def test_render_report_markdown_sections():
 
 def test_render_report_markdown_with_daily_trend():
     daily = [
-        {"date": "2026-06-01", "occupancy_pct": 30.0, "busy_pct": 10, "waste_pct": 20, "online_pct": 95, "sample_count": 100},
-        {"date": "2026-06-02", "occupancy_pct": 50.0, "busy_pct": 20, "waste_pct": 30, "online_pct": 95, "sample_count": 100},
-        {"date": "2026-06-03", "occupancy_pct": 60.0, "busy_pct": 25, "waste_pct": 35, "online_pct": 95, "sample_count": 100},
+        {
+            "date": "2026-06-01",
+            "occupancy_pct": 30.0,
+            "busy_pct": 10,
+            "waste_pct": 20,
+            "online_pct": 95,
+            "sample_count": 100,
+        },
+        {
+            "date": "2026-06-02",
+            "occupancy_pct": 50.0,
+            "busy_pct": 20,
+            "waste_pct": 30,
+            "online_pct": 95,
+            "sample_count": 100,
+        },
+        {
+            "date": "2026-06-03",
+            "occupancy_pct": 60.0,
+            "busy_pct": 25,
+            "waste_pct": 35,
+            "online_pct": 95,
+            "sample_count": 100,
+        },
     ]
     md = render_report_markdown(
         window="7d",
@@ -318,9 +333,19 @@ def test_render_report_markdown_with_daily_trend():
         },
         rows=[
             {
-                "host_id": 1, "hostname": "h1", "category": None, "group": None, "tags": [],
-                "busy_pct": 18.3, "occupancy_pct": 46.7, "waste_pct": 28.3, "online_pct": 95.0,
-                "users_uniq": 1, "reboots": 0, "top_user": "alice", "top_user_session_sec": 60,
+                "host_id": 1,
+                "hostname": "h1",
+                "category": None,
+                "group": None,
+                "tags": [],
+                "busy_pct": 18.3,
+                "occupancy_pct": 46.7,
+                "waste_pct": 28.3,
+                "online_pct": 95.0,
+                "users_uniq": 1,
+                "reboots": 0,
+                "top_user": "alice",
+                "top_user_session_sec": 60,
             }
         ],
         heatmap_cells=[],

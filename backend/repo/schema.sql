@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS samples (
   reasons_json  JSONB,
   PRIMARY KEY (id, ts)
 );
+ALTER TABLE samples ADD COLUMN IF NOT EXISTS cpu_idle_pct DOUBLE PRECISION;
 
 -- 转 hypertable: 按 ts (epoch 秒) 每天一个 chunk (86400)。
 -- if_not_exists => TRUE 保证幂等, migrate_data => TRUE 允许已有数据时也能转。
@@ -139,6 +140,7 @@ CREATE TABLE IF NOT EXISTS host_latest (
   top_user      TEXT,
   top_user_from TEXT
 );
+ALTER TABLE host_latest ADD COLUMN IF NOT EXISTS cpu_idle_pct DOUBLE PRECISION;
 
 -- ---------- host_credentials ----------
 CREATE TABLE IF NOT EXISTS host_credentials (

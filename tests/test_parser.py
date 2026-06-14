@@ -10,6 +10,7 @@ from backend.parser import (
     BootEntry,
     WhoSummary,
     parse_all,
+    parse_cpu_idle_pct,
     parse_df,
     parse_last,
     parse_mem,
@@ -113,6 +114,15 @@ def test_parse_uptime(text: str, expected: tuple[float | None, int | None]) -> N
 )
 def test_parse_nproc(text: str, expected: int | None) -> None:
     assert parse_nproc(text) == expected
+
+
+def test_parse_cpu_idle_pct_from_proc_stat_delta() -> None:
+    text = "cpu  100 0 100 800 0 0 0 0 0 0\ncpu  110 0 110 870 10 0 0 0 0 0\n"
+    assert parse_cpu_idle_pct(text) == 80.0
+
+
+def test_parse_cpu_idle_pct_rejects_single_snapshot() -> None:
+    assert parse_cpu_idle_pct("cpu  100 0 100 800 0 0 0 0 0 0\n") is None
 
 
 def test_parse_df_picks_rootfs_pct() -> None:

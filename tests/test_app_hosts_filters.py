@@ -23,6 +23,7 @@ def _host(host_id: int, hostname: str, category: str) -> dict[str, Any]:
         "latest_load_5m": None,
         "latest_nproc": None,
         "latest_load_ratio": None,
+        "latest_cpu_idle_pct": None,
         "latest_disk_root_pct": None,
         "latest_mem_used_pct": None,
         "latest_active_users": None,

@@ -19,7 +19,7 @@ interface NumField {
 }
 
 const NUM_FIELDS: NumField[] = [
-  { key: "load_busy_thr", label: "占用 负载阈值", hint: "load_5m / nproc ≥ 此值 → 占用", step: 0.05, min: 0, max: 4, unit: "ratio" },
+  { key: "load_busy_min", label: "占用 负载下限", hint: "load_5m ≥ 此值 → 判定有压力(纯绝对值)", step: 0.5, min: 0, max: 32, unit: "load" },
   { key: "active_idle_min", label: "活跃用户判定空闲阈值(分钟)", hint: "会话空闲 < N 分钟 → 视为活跃用户", step: 1, min: 1, unit: "min" },
   { key: "stale_days", label: "沉寂 判定天数", hint: "无登录 > N 天 → 标记 沉寂", step: 1, min: 1, unit: "day" },
   { key: "sample_interval_sec", label: "采样间隔(秒)", hint: "每多少秒采一次", step: 5, min: 10, unit: "sec" },
@@ -39,7 +39,7 @@ const SECTIONS: Section[] = [
   {
     title: "判定阈值",
     desc: "决定主机被归类为 占用/活跃/沉寂 的边界",
-    keys: ["load_busy_thr", "active_idle_min", "stale_days"],
+    keys: ["load_busy_min", "active_idle_min", "stale_days"],
   },
   {
     title: "采样",

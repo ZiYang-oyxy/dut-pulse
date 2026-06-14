@@ -243,12 +243,8 @@ def aggregate_summary(rows: list[dict[str, Any]], window_sec: int) -> dict[str, 
         total_total += int(r.get("total_n") or 0)
     if total_online > 0:
         busy_pct: float | None = round(total_busy * 100.0 / total_online, 1)
-        occupancy_pct: float | None = round(
-            (total_busy + total_occ) * 100.0 / total_online, 1
-        )
-        waste_pct: float | None = round(
-            (total_occ + total_idle_r) * 100.0 / total_online, 1
-        )
+        occupancy_pct: float | None = round((total_busy + total_occ) * 100.0 / total_online, 1)
+        waste_pct: float | None = round((total_occ + total_idle_r) * 100.0 / total_online, 1)
     else:
         busy_pct = occupancy_pct = waste_pct = None
     online_pct: float | None
@@ -447,18 +443,12 @@ def render_report_markdown(
             peak_day = next(d["date"] for d in daily if d.get("occupancy_pct") == peak)
             first_v = daily[0].get("occupancy_pct")
             last_v = daily[-1].get("occupancy_pct")
-            delta = (
-                None
-                if first_v is None or last_v is None
-                else last_v - first_v
-            )
+            delta = None if first_v is None or last_v is None else last_v - first_v
             lines.append(
                 f"- 起止: **{_fmt_pct(first_v)}** → **{_fmt_pct(last_v)}**  ·  "
                 f"变化: **{('+' if delta is not None and delta >= 0 else '') + (f'{delta:.1f}pp' if delta is not None else '—')}**"
             )
-            lines.append(
-                f"- 区间均值: **{avg:.1f}%**  ·  峰值: **{peak:.1f}%** ({peak_day})"
-            )
+            lines.append(f"- 区间均值: **{avg:.1f}%**  ·  峰值: **{peak:.1f}%** ({peak_day})")
         else:
             lines.append("(无日聚合数据)")
         lines.append("")
@@ -486,11 +476,7 @@ def render_report_markdown(
 
     # Section 3: Top5 最闲(且在线 ≥50%)
     free_sorted = sorted(
-        [
-            r
-            for r in rows
-            if r.get("busy_pct") is not None and (r.get("online_pct") or 0) >= 50.0
-        ],
+        [r for r in rows if r.get("busy_pct") is not None and (r.get("online_pct") or 0) >= 50.0],
         key=lambda r: r["busy_pct"],
     )[:5]
     lines.append("## Top 5 最闲(可释放候选)")
@@ -509,7 +495,7 @@ def render_report_markdown(
     # Section 4: Top5 失联/拒登
     offline_sorted = sorted(
         rows,
-        key=lambda r: (100.0 - (r.get("online_pct") or 0.0)),
+        key=lambda r: 100.0 - (r.get("online_pct") or 0.0),
         reverse=True,
     )
     offline_top = [r for r in offline_sorted if (r.get("online_pct") or 0.0) < 100.0][:5]
@@ -560,7 +546,9 @@ def render_report_markdown(
         lines.append(f"   {dow_names[dow]} " + " ".join(row_chars))
     lines.append("```")
     lines.append("")
-    lines.append(f"图例: {HEAT_BLOCKS[0]}=0–25%  {HEAT_BLOCKS[1]}=25–50%  "
-                 f"{HEAT_BLOCKS[2]}=50–75%  {HEAT_BLOCKS[3]}=75–100%")
+    lines.append(
+        f"图例: {HEAT_BLOCKS[0]}=0–25%  {HEAT_BLOCKS[1]}=25–50%  "
+        f"{HEAT_BLOCKS[2]}=50–75%  {HEAT_BLOCKS[3]}=75–100%"
+    )
     lines.append("")
     return "\n".join(lines) + "\n"

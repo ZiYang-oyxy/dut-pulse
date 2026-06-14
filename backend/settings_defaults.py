@@ -10,10 +10,10 @@ from typing import Any, Final
 
 DEFAULTS: Final[dict[str, Any]] = {
     # state engine
-    # BUSY 触发条件:load_5m ≥ max(load_busy_min, load_busy_thr * nproc)
-    # 双段设计:小核机靠绝对下限触发,大核机按比例触发。
-    "load_busy_thr": 0.1,  # float, load_5m / nproc 比例阈值
-    "load_busy_min": 4.0,  # float, load_5m 绝对下限(核数)
+    # BUSY 触发条件:load_5m ≥ load_busy_min(纯绝对阈值)
+    # 业务定义:测试机典型负载是少数核被打满,比例阈值会被大机器稀释失效;
+    # 只看绝对 load_5m 是否到达「有 N 个任务持续在 R/D 状态」即视为有压力。
+    "load_busy_min": 2.0,  # float, load_5m 绝对下限
     "active_idle_min": 30,  # int minutes, 会话空闲上限
     "stale_days": 7,  # int days, 长期闲置阈值
     # sampling

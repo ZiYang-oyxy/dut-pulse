@@ -168,6 +168,7 @@ class AsyncSshExecutor:
         self._pool = None
         if pooled:
             from backend.ssh_pool import SshConnectionPool
+
             self._pool = SshConnectionPool(connector=connector)
 
     async def close(self) -> None:
@@ -199,9 +200,7 @@ class AsyncSshExecutor:
         jump_target: str | None = None,
     ) -> SshResult:
         if self._pool is not None:
-            return await self._pool.run(
-                target, command, timeout=timeout, jump_target=jump_target
-            )
+            return await self._pool.run(target, command, timeout=timeout, jump_target=jump_target)
         return await self._run_fresh(target, command, timeout=timeout, jump_target=jump_target)
 
     async def _run_fresh(

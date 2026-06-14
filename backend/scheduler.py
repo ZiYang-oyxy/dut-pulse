@@ -195,11 +195,7 @@ class Scheduler:
             finally:
                 if hid is not None:
                     self._inflight.discard(hid)
-                if (
-                    self._priority_q.empty()
-                    and self._normal_q.empty()
-                    and not self._inflight
-                ):
+                if self._priority_q.empty() and self._normal_q.empty() and not self._inflight:
                     self._idle_event.set()
 
     async def _tick_job(self) -> TickResult:
@@ -248,9 +244,7 @@ class Scheduler:
         if host is None:
             return
         cfg = await self._repo.get_all_settings()
-        result = await sample_one(
-            host, self.executor, self._repo, cfg, now=int(self._time())
-        )
+        result = await sample_one(host, self.executor, self._repo, cfg, now=int(self._time()))
         if result.state in ("UNREACH", "AUTHFAIL"):
             fails, _ = self._backoff.get(host_id, (0, 0))
             self._backoff[host_id] = (fails + 1, int(self._time()))
