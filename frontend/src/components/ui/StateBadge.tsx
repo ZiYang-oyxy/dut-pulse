@@ -1,9 +1,10 @@
-import type { State } from "../../types";
+import type { State, HostOverlay } from "../../types";
 import { stateLabel } from "../../lib/states";
 
 interface Props {
   state: State;
   stale?: boolean;
+  overlay?: HostOverlay;
 }
 
 const STATE_COLOR: Record<State, string> = {
@@ -24,7 +25,14 @@ const FG: Record<State, string> = {
   AUTHFAIL: "text-state-authfail",
 };
 
-export function StateBadge({ state, stale = false }: Props) {
+function overlayTitle(o: HostOverlay): string {
+  const parts = [o.marker_label, o.marker_tooltip].filter(
+    (s): s is string => s != null && s !== "",
+  );
+  return parts.length > 0 ? parts.join(" · ") : "已预约";
+}
+
+export function StateBadge({ state, stale = false, overlay }: Props) {
   const color = STATE_COLOR[state];
   const glow = state === "BUSY" || state === "OCCUPIED";
   const dashed = stale || state === "UNREACH" ? "!border-dashed" : "";
@@ -54,6 +62,15 @@ export function StateBadge({ state, stale = false }: Props) {
         style={dotStyle}
       />
       {stateLabel(state)}
+      {overlay?.marker && (
+        <span
+          data-testid="overlay-marker"
+          role="img"
+          aria-label={overlayTitle(overlay)}
+          title={overlayTitle(overlay)}
+          className="ml-1 w-1.5 h-1.5 rounded-full ring-1 ring-white/60 bg-accent cursor-help"
+        />
+      )}
       {stale && <span className="ml-1 text-fg-subtle text-[9px]">·沉寂</span>}
     </span>
   );

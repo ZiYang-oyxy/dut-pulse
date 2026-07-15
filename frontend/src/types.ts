@@ -1,6 +1,20 @@
 export type State = "BUSY" | "OCCUPIED" | "IDLE_R" | "FREE" | "UNREACH" | "AUTHFAIL";
 export type Window = "24h" | "7d" | "30d";
 
+export interface OverlayEntry {
+  start_ts: number;
+  end_ts: number;
+  label: string;
+  detail: string;
+}
+
+export interface HostOverlay {
+  marker: boolean;
+  marker_label?: string | null;
+  marker_tooltip?: string | null;
+  entries?: OverlayEntry[];
+}
+
 // 单桶代表色:
 // - "NONE" / 单状态字符串:桶内只观察到一种状态(或无样本),后端直接返字符串
 // - 对象形态:桶内多状态共存,dom 是按 PRIORITY 选出的代表色,dist 是 state→count
@@ -54,6 +68,7 @@ export interface HostListItem {
   vacancy_rate: number | null;
   login_heatmap: number[];
   reboot_heatmap?: number[];
+  overlay?: HostOverlay;
 }
 
 export interface HostListResponse {

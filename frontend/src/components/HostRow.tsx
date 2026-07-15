@@ -228,7 +228,7 @@ export const HostRow = memo(function HostRow({ host, window: win, loginMax, rebo
         {host.hostname}
       </td>
       <td className="px-3 py-1.5 font-mono text-sm text-fg-muted">{ipCell}</td>
-      <td className="px-3 py-1.5"><StateBadge state={host.state} stale={host.stale} /></td>
+      <td className="px-3 py-1.5"><StateBadge state={host.state} stale={host.stale} overlay={host.overlay} /></td>
       <td className="px-3 py-1.5 text-sm text-right tabular-nums">{formatDuration(c.min_idle_sec)}</td>
       <td className="px-3 py-1.5 text-sm text-fg-muted">{userCell}</td>
       <td className="px-3 py-1.5"><CategoryChip value={host.category} /></td>

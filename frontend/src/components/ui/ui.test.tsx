@@ -32,6 +32,34 @@ describe("StateBadge", () => {
     expect(el.className).toContain("!border-dashed");
     expect(el).toHaveTextContent("·沉寂");
   });
+
+  it("renders overlay marker with tooltip when marker=true", () => {
+    render(
+      <StateBadge
+        state="FREE"
+        overlay={{ marker: true, marker_label: "alice", marker_tooltip: "proj" }}
+      />,
+    );
+    const marker = screen.getByTestId("overlay-marker");
+    expect(marker).toBeInTheDocument();
+    expect(marker.getAttribute("title")).toBe("alice · proj");
+    expect(marker.getAttribute("aria-label")).toBe("alice · proj");
+  });
+
+  it("overlay marker falls back to 已预约 when no label", () => {
+    render(<StateBadge state="FREE" overlay={{ marker: true }} />);
+    expect(screen.getByTestId("overlay-marker").getAttribute("title")).toBe("已预约");
+  });
+
+  it("renders no overlay marker when marker=false", () => {
+    render(<StateBadge state="FREE" overlay={{ marker: false }} />);
+    expect(screen.queryByTestId("overlay-marker")).toBeNull();
+  });
+
+  it("renders no overlay marker when overlay absent", () => {
+    render(<StateBadge state="FREE" />);
+    expect(screen.queryByTestId("overlay-marker")).toBeNull();
+  });
 });
 
 describe("Heatbar", () => {
