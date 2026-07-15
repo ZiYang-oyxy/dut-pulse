@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 from backend.version import __version__
 
 
@@ -13,6 +15,8 @@ async def test_health_ok(app_client) -> None:  # type: ignore[no-untyped-def]
     assert body["ok"] is True
     assert body["version"] == __version__
     assert body["overlay"] == {
+        "scope": "process",
+        "process_id": os.getpid(),
         "enabled": False,
         "last_success_ts": None,
         "last_error_ts": None,

@@ -1,10 +1,19 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import type { ReactNode } from "react";
 import { beforeEach, vi } from "vitest";
 import type { HostListItem } from "../types";
 import { setHostTags } from "../lib/localStore";
 import { HostTable } from "./HostTable";
+
+let mediaMatches = false;
+const mediaListeners = new Set<(event: MediaQueryListEvent) => void>();
+
+function setMediaMatches(matches: boolean) {
+  mediaMatches = matches;
+  const event = { matches, media: "(max-width: 767px)" } as MediaQueryListEvent;
+  for (const listener of mediaListeners) listener(event);
+}
 
 function createMemoryStorage(): Storage {
   const entries = new Map<string, string>();
@@ -31,10 +40,20 @@ function createMemoryStorage(): Storage {
 }
 
 beforeEach(() => {
-  Object.defineProperty(window, "innerWidth", {
+  mediaMatches = false;
+  mediaListeners.clear();
+  Object.defineProperty(window, "matchMedia", {
     configurable: true,
-    writable: true,
-    value: 1024,
+    value: vi.fn((query: string) => ({
+      get matches() { return mediaMatches; },
+      media: query,
+      onchange: null,
+      addEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => mediaListeners.add(listener),
+      removeEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => mediaListeners.delete(listener),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
   });
   Object.defineProperty(window, "localStorage", {
     configurable: true,
@@ -105,7 +124,7 @@ describe("HostTable virtualization", () => {
 
 describe("HostTable", () => {
   it("renders a compact mobile card with core host information and detail navigation", () => {
-    window.innerWidth = 390;
+    mediaMatches = true;
     const host = makeHost(7, "R0A", 0.5);
     host.category = "emu";
     host.group = "Z3";
@@ -136,6 +155,16 @@ describe("HostTable", () => {
     render(<HostTable hosts={[makeHost(1, "a", 1)]} />, { wrapper: withRouter() });
     expect(screen.getByTestId("host-table-desktop")).toBeInTheDocument();
     expect(screen.queryByTestId("host-mobile-list")).not.toBeInTheDocument();
+  });
+
+  it("switches mounted view when the media query changes", () => {
+    render(<HostTable hosts={[makeHost(1, "a", 1)]} />, { wrapper: withRouter() });
+    expect(screen.getByTestId("host-table-desktop")).toBeInTheDocument();
+
+    act(() => setMediaMatches(true));
+
+    expect(screen.getByTestId("host-mobile-list")).toBeInTheDocument();
+    expect(screen.queryByTestId("host-table-desktop")).not.toBeInTheDocument();
   });
 
   it("renders empty state with testid when no hosts", () => {

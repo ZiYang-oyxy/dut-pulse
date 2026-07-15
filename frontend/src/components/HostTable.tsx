@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
@@ -16,6 +16,7 @@ import { PRIORITY } from "../lib/states";
 import { vacancyColor } from "../lib/states";
 import { formatDuration, formatPct } from "../lib/format";
 import { useClampedAnchor } from "../lib/useClampedAnchor";
+import { useMediaQuery } from "../lib/useMediaQuery";
 import { HostRow } from "./HostRow";
 import { Skeleton } from "./ui/Skeleton";
 import { Icon } from "./ui/Icon";
@@ -189,12 +190,7 @@ function nextSort(curKey: SortKey | undefined, curDir: SortDir | undefined, targ
 
 export function HostTable({ hosts, loading = false }: Props) {
   const navigate = useNavigate();
-  const [isMobile, setIsMobile] = useState(() => window.innerWidth < 768);
-  useEffect(() => {
-    const update = () => setIsMobile(window.innerWidth < 768);
-    window.addEventListener("resize", update);
-    return () => window.removeEventListener("resize", update);
-  }, []);
+  const isMobile = useMediaQuery("(max-width: 767px)");
   const [sp, setSp] = useSearchParams();
   const cur = paramsFromSearch(sp);
 

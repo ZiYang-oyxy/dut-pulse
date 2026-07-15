@@ -94,7 +94,7 @@
 
 - [ ] **Step 1: Write failing shell tests**
 
-  在临时目录创建 `backend/api/__pycache__/*.pyc` 和相邻保留目录，执行 cleanup 后断言仅 legacy 路径消失；静态断言 remote rsync 排除 `*.egg-info/`。
+  在临时目录创建 `backend/api/__pycache__/*.pyc` 和相邻保留目录，执行 cleanup 后断言仅 legacy 路径消失；再放入 `.py` 文件并断言迁移拒绝删除；静态断言 remote rsync 排除 `*.egg-info/`。
 
 - [ ] **Step 2: Verify RED**
 
@@ -104,7 +104,7 @@
 
 - [ ] **Step 3: Implement whitelist cleanup and exclusion**
 
-  将清理函数放入 `scripts/_migrations.sh`；`upgrade.sh` source 后在构建前调用。为 `remote.sh` 添加 `--exclude='*.egg-info/'`。
+  将清理函数放入 `scripts/_migrations.sh`，只允许目录和 `.pyc` 后再删除；`upgrade.sh` source 后在构建前调用。为 `remote.sh` 添加 `--exclude='*.egg-info/'`。
 
 - [ ] **Step 4: Verify GREEN and idempotency**
 

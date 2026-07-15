@@ -1,4 +1,5 @@
 import asyncio
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -150,6 +151,8 @@ async def test_list_with_overlay():
     h = r.json()["hosts"][0]
     assert h["overlay"]["marker"] is True and h["overlay"]["marker_label"] == "alice"
     health = (await _get(app, "/health")).json()["overlay"]
+    assert health["scope"] == "process"
+    assert health["process_id"] == os.getpid()
     assert health["enabled"] is True
     assert health["last_operation"] == "markers"
     assert health["last_success_ts"] is not None

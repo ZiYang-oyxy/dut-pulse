@@ -94,6 +94,7 @@ cmd_rsync() {
         --exclude='var/' \
         --exclude='*.db' --exclude='*.db-wal' --exclude='*.db-shm' \
         --exclude='*.tsbuildinfo' \
+        --exclude='*.egg-info/' \
         --exclude='__pycache__/' \
         --exclude='.pytest_cache/' \
         --exclude='.mypy_cache/' \

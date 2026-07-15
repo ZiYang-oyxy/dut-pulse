@@ -15,6 +15,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
 # shellcheck source=_lib.sh
 source "$HERE/_lib.sh"
+# shellcheck source=_migrations.sh
+source "$HERE/_migrations.sh"
 
 require_dut_user
 cd "$REPO"
@@ -39,6 +41,9 @@ log "upgrade scope=$SCOPE pip=$do_pip frontend=$do_frontend"
 # 0) sanity:必须已经 install 过
 [[ -f "$UNIT_PATH" ]] || fail "$UNIT_PATH not found — run scripts/install.sh first"
 [[ -d .venv ]]        || fail ".venv missing — run scripts/install.sh first"
+
+# 清理当前版本明确废弃的代码路径。白名单迁移幂等,不触及 .venv / 数据目录。
+cleanup_legacy_paths "$REPO"
 
 # 1) systemd unit —— 变更则就地重装(install.sh 不必重跑;支持 PG/secret key 切换)
 need_sudo

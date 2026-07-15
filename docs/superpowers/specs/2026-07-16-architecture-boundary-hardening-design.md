@@ -16,7 +16,7 @@ overlay telemetry 继续保存在应用进程内，避免健康检查写 PG 或�
 
 ### 部署迁移
 
-`upgrade.sh` 在同步后、构建前执行幂等的 `cleanup_legacy_paths`，仅删除本版本白名单中已明确废弃的路径 `backend/api`。该目录已在生产机只读确认仅包含旧 `.pyc`。`remote.sh` 排除 `*.egg-info/`，避免把本机构建元数据同步到中控机。不使用 `--delete-excluded`，以保护 `.venv`、远端数据和其他排除目录。
+`upgrade.sh` 在同步后、构建前执行幂等的 `cleanup_legacy_paths`，仅处理本版本白名单中已明确废弃的路径 `backend/api`。该目录已在生产机只读确认仅包含旧 `.pyc`；迁移仍会逐项检查内容，只允许目录和 `.pyc`，发现源码、数据或 symlink 时拒绝删除并中止升级。`remote.sh` 排除 `*.egg-info/`，避免把本机构建元数据同步到中控机。不使用 `--delete-excluded`，以保护 `.venv`、远端数据和其他排除目录。
 
 ## 验收
 

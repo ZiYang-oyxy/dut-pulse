@@ -74,6 +74,8 @@ class OverlayTelemetry:
 
     def snapshot(self) -> dict[str, object]:
         return {
+            "scope": "process",
+            "process_id": os.getpid(),
             "enabled": self.enabled,
             "last_success_ts": self.last_success_ts,
             "last_error_ts": self.last_error_ts,
