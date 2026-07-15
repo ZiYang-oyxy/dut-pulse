@@ -102,9 +102,10 @@ check_5_6_stale_threshold_takes_effect() {
 }
 
 check_7_unreach_propagates() {
-    # 找一个肯定不可达的 target,新增主机 → sample-now → 校验 state=UNREACH
+    # 本机关闭端口会稳定触发 connection refused；避免 127.0.0.255 在 Linux 上
+    # 仍命中本机 sshd，进而被正确判成 AUTHFAIL 而让 smoke 误报。
     local hostname="smoke-unreach-$$"
-    local target="root@127.0.0.255"
+    local target="root@127.0.0.1:1"
     .venv/bin/python -m backend.cli add-host "$target" \
         --hostname "$hostname" 2>/dev/null || true
 
@@ -152,4 +153,3 @@ asyncio.run(f())
         nope 7 "unreach propagation" "got state=$state"
     fi
 }
-
