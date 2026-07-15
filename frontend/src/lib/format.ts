@@ -51,3 +51,9 @@ export function formatTs(epochSec: number | null | undefined): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ` +
          `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
+
+export function formatTsShort(epochSec: number): string {
+  const d = new Date(epochSec * 1000);
+  const pad = (n: number) => n.toString().padStart(2, "0");
+  return `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}

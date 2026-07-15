@@ -144,6 +144,7 @@ export interface HostDetail {
   timeline: TimelineSegment[];
   sessions: SessionItem[];
   buckets?: TimelineBuckets;
+  overlay?: HostOverlay;
 }
 
 export interface Settings {

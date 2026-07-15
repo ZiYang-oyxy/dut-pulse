@@ -9,6 +9,7 @@ import { HostHeader } from "../components/HostHeader";
 import { KpiGrid } from "../components/KpiGrid";
 import { StateTimeline } from "../components/StateTimeline";
 import { SessionTable } from "../components/SessionTable";
+import { OverlayEntries } from "../components/OverlayEntries";
 import { ErrorBanner } from "../components/ui/ErrorBanner";
 import { Skeleton } from "../components/ui/Skeleton";
 
@@ -75,7 +76,7 @@ export default function HostDetailPage() {
       )}
       {q.data && (
         <>
-          <HostHeader host={{ ...q.data.host, tags: hostTags[q.data.host.id] ?? [] }} />
+          <HostHeader host={{ ...q.data.host, tags: hostTags[q.data.host.id] ?? [] }} overlay={q.data.overlay} />
           <DecisionPanel
             reasons={q.data.reasons ?? []}
             state={q.data.host.state}
@@ -87,6 +88,7 @@ export default function HostDetailPage() {
             window={win}
             onWindowChange={setWindow}
           />
+          <OverlayEntries overlay={q.data.overlay} />
           <SessionTable sessions={q.data.sessions} />
         </>
       )}

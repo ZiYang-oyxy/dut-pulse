@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Copy, Pencil, RefreshCw } from "lucide-react";
-import type { HostInfo } from "../types";
+import type { HostInfo, HostOverlay } from "../types";
 import { ApiError, sampleNow } from "../lib/api";
 import { Button } from "./ui/Button";
 import { Icon } from "./ui/Icon";
@@ -11,6 +11,7 @@ import { useToast } from "./ui/Toast";
 
 interface Props {
   host: HostInfo;
+  overlay?: HostOverlay;
 }
 
 async function copyText(text: string): Promise<void> {
@@ -88,7 +89,7 @@ function TagEditButton({ hostId }: { hostId: number }) {
   );
 }
 
-export function HostHeader({ host }: Props) {
+export function HostHeader({ host, overlay }: Props) {
   const qc = useQueryClient();
   const toast = useToast();
   const m = useMutation({
@@ -130,7 +131,7 @@ export function HostHeader({ host }: Props) {
           <h2 className="font-mono text-[28px] font-semibold osc-glow tracking-tight leading-none">
             {host.hostname}
           </h2>
-          <StateBadge state={host.state} stale={host.stale} />
+          <StateBadge state={host.state} stale={host.stale} overlay={overlay} />
         </div>
         <div className="mt-2 font-mono text-[13px] text-fg-muted truncate">
           {host.ssh_target}
