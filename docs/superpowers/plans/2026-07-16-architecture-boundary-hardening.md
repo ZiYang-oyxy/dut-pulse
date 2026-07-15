@@ -104,7 +104,7 @@
 
 - [ ] **Step 3: Implement whitelist cleanup and exclusion**
 
-  将清理函数放入 `scripts/_migrations.sh`，只允许目录和 `.pyc` 后再删除；`upgrade.sh` source 后在构建前调用。为 `remote.sh` 添加 `--exclude='*.egg-info/'`。
+  将清理函数放入 `scripts/_migrations.sh`，只允许目录和 `.pyc` 后再删除；`upgrade.sh` source 后在构建前调用。为 `remote.sh` 添加 `--exclude='backend/api/'` 和 `--exclude='*.egg-info/'`。
 
 - [ ] **Step 4: Verify GREEN and idempotency**
 

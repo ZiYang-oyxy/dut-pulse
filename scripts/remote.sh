@@ -92,6 +92,7 @@ cmd_rsync() {
         --exclude='frontend/dist/' \
         --exclude='frontend/.vite/' \
         --exclude='var/' \
+        --exclude='backend/api/' \
         --exclude='*.db' --exclude='*.db-wal' --exclude='*.db-shm' \
         --exclude='*.tsbuildinfo' \
         --exclude='*.egg-info/' \
