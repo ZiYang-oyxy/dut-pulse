@@ -1,0 +1,40 @@
+{
+  "planPath": "docs/superpowers/plans/2026-07-15-overlay-provider.md",
+  "tasks": [
+    {
+      "id": 0,
+      "subject": "Task 0: overlay 契约 + importlib 加载器",
+      "status": "pending",
+      "description": "**Goal:** 新建 backend/overlay.py，定义无业务语义的 overlay dataclass/Protocol 与不污染 sys.path 的 provider 加载器。\n\n**Files:** Create backend/overlay.py; Test tests/test_overlay_loader.py\n\n**Acceptance Criteria:** dataclass+Protocol 完整;未配置返回 None 无 warning;加载失败 None+warning;正常加载返回 provider;换目录不被 sys.modules 缓存污染\n\n**Verify:** .venv/bin/pytest tests/test_overlay_loader.py -v\n\n```json:metadata\n{\"files\": [\"backend/overlay.py\", \"tests/test_overlay_loader.py\"], \"verifyCommand\": \".venv/bin/pytest tests/test_overlay_loader.py -v\", \"acceptanceCriteria\": [\"dataclass+Protocol 完整\", \"未配置返回 None 无 warning\", \"加载失败返回 None + warning\", \"正常加载返回 provider\", \"换目录不被缓存污染\"], \"modelTier\": \"standard\"}\n```"
+    },
+    {
+      "id": 1,
+      "subject": "Task 1: overlay 规范化边界（fail-open）",
+      "status": "pending",
+      "blockedBy": [0],
+      "description": "**Goal:** 在 backend/overlay.py 加 normalize_overlay，把 provider 原始返回校验+转纯 JSON 类型、按 start_ts 排序、设上限，任何畸形输入都不抛出。\n\n**Files:** Modify backend/overlay.py; Test tests/test_overlay_normalize.py\n\n**Acceptance Criteria:** 正常→dict且entries升序;end<start丢弃;畸形→None不抛;条数/文案上限截断;输出纯JSON类型\n\n**Verify:** .venv/bin/pytest tests/test_overlay_normalize.py -v\n\n```json:metadata\n{\"files\": [\"backend/overlay.py\", \"tests/test_overlay_normalize.py\"], \"verifyCommand\": \".venv/bin/pytest tests/test_overlay_normalize.py -v\", \"acceptanceCriteria\": [\"正常→dict且entries升序\", \"end<start丢弃\", \"畸形→None不抛\", \"条数/文案上限截断\", \"输出纯JSON类型\"], \"modelTier\": \"standard\"}\n```"
+    },
+    {
+      "id": 2,
+      "subject": "Task 2: 后端接入点（lifespan + 两路由拌 overlay）",
+      "status": "pending",
+      "blockedBy": [1],
+      "description": "**Goal:** 在 backend/app.py lifespan 加载 provider，在 /api/hosts 和 /api/hosts/{id} 用 fail-open + wait_for 超时拌入可选 overlay 字段。\n\n**Files:** Modify backend/app.py (lifespan ~47, list_hosts return ~404-429, get_host return ~659-678); Test tests/test_app_overlay.py\n\n**Acceptance Criteria:** lifespan 加载 provider;两路由拌 overlay 且详情为顶层;provider=None 回归现状;抛错/超时仍 200 主数据完整;超时可配默认1.0\n\n**Verify:** .venv/bin/pytest tests/test_app_overlay.py -v\n\n```json:metadata\n{\"files\": [\"backend/app.py\", \"tests/test_app_overlay.py\"], \"verifyCommand\": \".venv/bin/pytest tests/test_app_overlay.py tests/test_app_hosts_filters.py tests/test_app_host_detail_buckets.py -v\", \"acceptanceCriteria\": [\"lifespan 加载 provider\", \"两路由拌 overlay 且详情为顶层\", \"provider=None 回归现状\", \"抛错/超时仍 200 主数据完整\", \"超时可配默认1.0\"], \"modelTier\": \"standard\"}\n```"
+    },
+    {
+      "id": 3,
+      "subject": "Task 3: 前端类型 + StateBadge 标记点",
+      "status": "pending",
+      "blockedBy": [2],
+      "description": "**Goal:** types.ts 加可选 HostOverlay 类型，StateBadge 加 overlay 标记点（与状态色点视觉区分）+ tooltip，HostRow 透传。\n\n**Files:** Modify frontend/src/types.ts, frontend/src/components/ui/StateBadge.tsx, frontend/src/components/HostRow.tsx:231; Test frontend/src/components/ui/ui.test.tsx\n\n**Acceptance Criteria:** 类型定义+HostListItem.overlay?;marker=true渲染标记点+title;marker=false/无 无标记点;标记点与状态点视觉区分\n\n**Verify:** cd frontend && npm test -- --run src/components/ui/ui.test.tsx\n\n```json:metadata\n{\"files\": [\"frontend/src/types.ts\", \"frontend/src/components/ui/StateBadge.tsx\", \"frontend/src/components/HostRow.tsx\", \"frontend/src/components/ui/ui.test.tsx\"], \"verifyCommand\": \"cd frontend && npm test -- --run src/components/ui/ui.test.tsx\", \"acceptanceCriteria\": [\"类型定义+HostListItem.overlay?\", \"marker=true渲染标记点+title\", \"marker=false/无 无标记点\", \"标记点与状态点视觉区分\"], \"modelTier\": \"standard\"}\n```"
+    },
+    {
+      "id": 4,
+      "subject": "Task 4: 前端详情页 OverlayEntries 区块",
+      "status": "pending",
+      "blockedBy": [3],
+      "description": "**Goal:** 新建通用 OverlayEntries 组件渲染 overlay.entries 条目列表，插入 HostDetailPage 的 timeline 与 sessions 之间，HostDetail 类型加顶层 overlay?。\n\n**Files:** Create frontend/src/components/OverlayEntries.tsx + .test.tsx; Modify frontend/src/types.ts, frontend/src/pages/HostDetailPage.tsx\n\n**Acceptance Criteria:** 按输入顺序渲染条目;空/undefined 不渲染;HostDetail 顶层 overlay? 类型;HostDetailPage 读 q.data.overlay\n\n**Verify:** cd frontend && npm test -- --run src/components/OverlayEntries.test.tsx\n\n```json:metadata\n{\"files\": [\"frontend/src/components/OverlayEntries.tsx\", \"frontend/src/components/OverlayEntries.test.tsx\", \"frontend/src/types.ts\", \"frontend/src/pages/HostDetailPage.tsx\"], \"verifyCommand\": \"cd frontend && npm test -- --run src/components/OverlayEntries.test.tsx\", \"acceptanceCriteria\": [\"按输入顺序渲染条目\", \"空/undefined 不渲染\", \"HostDetail 顶层 overlay? 类型\", \"HostDetailPage 读 q.data.overlay\"], \"modelTier\": \"standard\"}\n```"
+    }
+  ],
+  "lastUpdated": "2026-07-15"
+}
