@@ -31,6 +31,11 @@ function createMemoryStorage(): Storage {
 }
 
 beforeEach(() => {
+  Object.defineProperty(window, "innerWidth", {
+    configurable: true,
+    writable: true,
+    value: 1024,
+  });
   Object.defineProperty(window, "localStorage", {
     configurable: true,
     value: createMemoryStorage(),
@@ -76,6 +81,11 @@ function LocationProbe() {
   return <div data-testid="loc-search">{loc.search}</div>;
 }
 
+function PathProbe() {
+  const loc = useLocation();
+  return <div data-testid="loc-path">{loc.pathname}</div>;
+}
+
 function withRouter(initial = "/") {
   return function Wrap({ children }: { children: ReactNode }) {
     return <MemoryRouter initialEntries={[initial]}>{children}</MemoryRouter>;
@@ -94,6 +104,40 @@ describe("HostTable virtualization", () => {
 });
 
 describe("HostTable", () => {
+  it("renders a compact mobile card with core host information and detail navigation", () => {
+    window.innerWidth = 390;
+    const host = makeHost(7, "R0A", 0.5);
+    host.category = "emu";
+    host.group = "Z3";
+    host.current.top_user = "alice";
+    host.current.top_user_from = "192.0.2.9";
+    host.vacancy_rate = 0.75;
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <HostTable hosts={[host]} />
+        <PathProbe />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId("host-mobile-list")).toBeInTheDocument();
+    const card = screen.getByTestId("host-card-7");
+    expect(screen.queryByTestId("host-table-desktop")).not.toBeInTheDocument();
+    expect(card).toHaveTextContent("R0A");
+    expect(card).toHaveTextContent("192.0.2.7");
+    expect(card).toHaveTextContent("alice@192.0.2.9");
+    expect(card).toHaveTextContent("emu");
+    expect(card).toHaveTextContent("Z3");
+    expect(card).toHaveTextContent("75%");
+    fireEvent.click(card);
+    expect(screen.getByTestId("loc-path")).toHaveTextContent("/hosts/7");
+  });
+
+  it("keeps the wide virtual table on desktop only", () => {
+    render(<HostTable hosts={[makeHost(1, "a", 1)]} />, { wrapper: withRouter() });
+    expect(screen.getByTestId("host-table-desktop")).toBeInTheDocument();
+    expect(screen.queryByTestId("host-mobile-list")).not.toBeInTheDocument();
+  });
+
   it("renders empty state with testid when no hosts", () => {
     render(<HostTable hosts={[]} />, { wrapper: withRouter() });
     expect(screen.getByTestId("empty-hosts")).toHaveTextContent("没有匹配的主机");

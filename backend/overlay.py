@@ -43,6 +43,48 @@ class HostOverlay:
     entries: list[OverlayEntry] = field(default_factory=list)
 
 
+@dataclass
+class OverlayTelemetry:
+    """进程内 provider 调用状态；不代表上游数据本身的刷新时间。"""
+
+    enabled: bool
+    last_success_ts: int | None = None
+    last_error_ts: int | None = None
+    consecutive_failures: int = 0
+    last_latency_ms: float | None = None
+    last_result_count: int = 0
+    last_operation: str | None = None
+    last_error_type: str | None = None
+
+    def success(self, *, ts: int, latency_ms: float, result_count: int, operation: str) -> None:
+        self.last_success_ts = ts
+        self.consecutive_failures = 0
+        self.last_latency_ms = round(max(0.0, latency_ms), 1)
+        self.last_result_count = max(0, result_count)
+        self.last_operation = operation
+        self.last_error_type = None
+
+    def failure(self, *, ts: int, latency_ms: float, error: Exception, operation: str) -> None:
+        self.last_error_ts = ts
+        self.consecutive_failures += 1
+        self.last_latency_ms = round(max(0.0, latency_ms), 1)
+        self.last_result_count = 0
+        self.last_operation = operation
+        self.last_error_type = type(error).__name__
+
+    def snapshot(self) -> dict[str, object]:
+        return {
+            "enabled": self.enabled,
+            "last_success_ts": self.last_success_ts,
+            "last_error_ts": self.last_error_ts,
+            "consecutive_failures": self.consecutive_failures,
+            "last_latency_ms": self.last_latency_ms,
+            "last_result_count": self.last_result_count,
+            "last_operation": self.last_operation,
+            "last_error_type": self.last_error_type,
+        }
+
+
 @runtime_checkable
 class OverlayProvider(Protocol):
     async def fetch_markers(self, hosts: list[HostRef], now_ts: int) -> dict[int, HostOverlay]: ...

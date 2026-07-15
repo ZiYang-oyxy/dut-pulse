@@ -1,5 +1,7 @@
 import type { State, HostOverlay } from "../../types";
 import { stateLabel } from "../../lib/states";
+import { CalendarClock } from "lucide-react";
+import { Icon } from "./Icon";
 
 interface Props {
   state: State;
@@ -68,8 +70,13 @@ export function StateBadge({ state, stale = false, overlay }: Props) {
           role="img"
           aria-label={overlayTitle(overlay)}
           title={overlayTitle(overlay)}
-          className="ml-1 w-1.5 h-1.5 rounded-full ring-1 ring-white/60 bg-accent cursor-help"
-        />
+          className="ml-1 inline-flex items-center gap-0.5 rounded-sm border border-accent/50
+                     bg-accent/15 px-1 py-px text-[8px] font-semibold tracking-normal text-accent
+                     cursor-help"
+        >
+          <Icon as={CalendarClock} size={9} aria-hidden="true" />
+          预约
+        </span>
       )}
       {stale && <span className="ml-1 text-fg-subtle text-[9px]">·沉寂</span>}
     </span>

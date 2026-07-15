@@ -67,6 +67,7 @@ unset _DUT_PULSE_SECRET_KEY_FROM_ENV _DUT_PULSE_SECRET_KEY_VALUE
 : "${REMOTE_PATH:?REMOTE_PATH 未设置}"
 LOCAL_PORT="${LOCAL_PORT:-28000}"
 REMOTE_PORT="${REMOTE_PORT:-28000}"
+HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:${REMOTE_PORT}/health}"
 SSH_TARGET="$REMOTE_USER@$REMOTE_HOST"
 
 log()  { printf '[%s] %s\n' "$(date '+%H:%M:%S')" "$*"; }
@@ -109,7 +110,7 @@ remote_run_with_secret() {
     local script="${1:?script required}"
     local scope="${2:-}"
     local secret_key="${DUT_PULSE_SECRET_KEY:-}"
-    local remote_env="DUT_USER=$(shell_quote "$DUT_USER")"
+    local remote_env="DUT_USER=$(shell_quote "$DUT_USER") HEALTH_URL=$(shell_quote "$HEALTH_URL")"
     [[ -z "$scope" ]] || remote_env="$remote_env SCOPE=$(shell_quote "$scope")"
     [[ "$secret_key" != *$'\n'* && "$secret_key" != *$'\r'* ]] \
         || fail "DUT_PULSE_SECRET_KEY must be single-line"
@@ -144,7 +145,7 @@ _do_sync() {
         return 0
     fi
     log "running smoke_full.sh on $REMOTE_HOST"
-    if remote_run "scripts/smoke_full.sh"; then
+    if remote_run "HEALTH_URL=$(shell_quote "$HEALTH_URL") scripts/smoke_full.sh"; then
         log "sync + smoke OK"
     else
         log "WARN: smoke had failures (服务可能仍 healthy,见上方日志)"
@@ -191,7 +192,7 @@ cmd_restart() {
 }
 cmd_status()  { remote_run "systemctl status dut-pulse --no-pager"; }
 cmd_logs()    { remote_run_tty "sudo journalctl -fu dut-pulse"; }
-cmd_smoke()   { remote_run "scripts/smoke_full.sh"; }
+cmd_smoke()   { remote_run "HEALTH_URL=$(shell_quote "$HEALTH_URL") scripts/smoke_full.sh"; }
 cmd_ssh()     { exec ssh "$SSH_TARGET" "$@"; }
 
 # 远端跑 backend.cli dashboard;参数透传(用 printf %q 安全转义,

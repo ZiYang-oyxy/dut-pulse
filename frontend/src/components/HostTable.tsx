@@ -1,9 +1,10 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import {
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   ChevronsUpDown,
   Info,
@@ -12,10 +13,13 @@ import {
 import type { HostListItem, SortDir, SortKey } from "../types";
 import { paramsFromSearch, searchFromParams } from "../lib/filters";
 import { PRIORITY } from "../lib/states";
+import { vacancyColor } from "../lib/states";
+import { formatDuration, formatPct } from "../lib/format";
 import { useClampedAnchor } from "../lib/useClampedAnchor";
 import { HostRow } from "./HostRow";
 import { Skeleton } from "./ui/Skeleton";
 import { Icon } from "./ui/Icon";
+import { StateBadge } from "./ui/StateBadge";
 
 interface Props {
   hosts: HostListItem[];
@@ -184,6 +188,13 @@ function nextSort(curKey: SortKey | undefined, curDir: SortDir | undefined, targ
 }
 
 export function HostTable({ hosts, loading = false }: Props) {
+  const navigate = useNavigate();
+  const [isMobile, setIsMobile] = useState(() => window.innerWidth < 768);
+  useEffect(() => {
+    const update = () => setIsMobile(window.innerWidth < 768);
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
   const [sp, setSp] = useSearchParams();
   const cur = paramsFromSearch(sp);
 
@@ -303,10 +314,75 @@ export function HostTable({ hosts, loading = false }: Props) {
       : 0;
 
   return (
-    <div
-      ref={scrollRef}
-      className="bg-surface border border-border rounded-lg shadow-panel"
-    >
+    <>
+      {isMobile && <div data-testid="host-mobile-list" className="space-y-2">
+        {items.map((item, index) => {
+          if (item.kind === "sep") {
+            return (
+              <div
+                key={`mobile-sep-${index}`}
+                className="px-1 pt-3 font-mono text-[10px] tracking-[0.04em] text-fg-subtle"
+              >
+                ↳ 失联 / 沉寂 · {item.count}
+              </div>
+            );
+          }
+          const host = item.host;
+          const current = host.current;
+          const ip = host.ssh_target.includes("@")
+            ? host.ssh_target.split("@", 2)[1]
+            : host.ssh_target;
+          const active = current.top_user
+            ? `${current.top_user}${current.top_user_from ? `@${current.top_user_from}` : ""}`
+            : "—";
+          return (
+            <button
+              key={host.id}
+              type="button"
+              data-testid={`host-card-${host.id}`}
+              onClick={() => navigate(`/hosts/${host.id}`)}
+              className="block w-full rounded-lg border border-border bg-surface px-3 py-3 text-left
+                         shadow-panel transition-colors hover:border-accent/40 hover:bg-[var(--row-hover)]
+                         focus:outline-none focus-visible:ring-1 focus-visible:ring-accent/60"
+            >
+              <span className="flex items-start justify-between gap-3">
+                <span className="min-w-0">
+                  <span className="block truncate font-mono text-sm font-semibold text-fg">
+                    {host.hostname}
+                  </span>
+                  <span className="mt-0.5 block truncate font-mono text-[11px] text-fg-muted">
+                    {ip}
+                  </span>
+                </span>
+                <span className="flex shrink-0 items-center gap-2">
+                  <StateBadge state={host.state} stale={host.stale} overlay={host.overlay} />
+                  <Icon as={ChevronRight} size={15} className="text-fg-subtle" aria-hidden="true" />
+                </span>
+              </span>
+              <span className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-[11px]">
+                <span className="text-fg-muted">活跃 {active}</span>
+                <span className="text-right text-fg-muted">离开 {formatDuration(current.min_idle_sec)}</span>
+                <span className="truncate text-fg-subtle">
+                  类型 {host.category ?? "—"} · 分组 {host.group ?? "—"}
+                </span>
+                <span className="text-right text-fg-subtle">
+                  空置率 {host.vacancy_rate == null ? "—" : (
+                    <span style={{ color: vacancyColor(host.vacancy_rate) }}>
+                      {formatPct(host.vacancy_rate)}
+                    </span>
+                  )}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </div>}
+
+      {!isMobile && <div
+        ref={scrollRef}
+        data-testid="host-table-desktop"
+        className="bg-surface border border-border rounded-lg shadow-panel"
+      >
       <table
         data-testid="host-table"
         className="w-full min-w-[880px]"
@@ -384,6 +460,7 @@ export function HostTable({ hosts, loading = false }: Props) {
           )}
         </tbody>
       </table>
-    </div>
+      </div>}
+    </>
   );
 }

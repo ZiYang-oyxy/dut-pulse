@@ -24,12 +24,20 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
 
-from backend.overlay import HostRef, load_overlay_provider, normalize_overlay
+from backend.overlay import HostRef, OverlayTelemetry, load_overlay_provider, normalize_overlay
 from backend.repo import Repo, make_repo
 from backend.repo.repo import PgRepo
 from backend.version import __version__
 
 log = logging.getLogger("dut_pulse.app")
+
+
+def _overlay_telemetry(app: FastAPI) -> OverlayTelemetry:
+    telemetry = getattr(app.state, "overlay_telemetry", None)
+    if telemetry is None:
+        telemetry = OverlayTelemetry(enabled=getattr(app.state, "overlay", None) is not None)
+        app.state.overlay_telemetry = telemetry
+    return telemetry
 
 
 def _cpu_busy_pct(cpu_idle_pct: Any) -> Any:
@@ -49,17 +57,33 @@ async def _apply_overlay_markers(
     if provider is None:
         return
     timeout = getattr(app.state, "overlay_timeout", 1.0)
+    telemetry = _overlay_telemetry(app)
+    started = time.perf_counter()
     try:
         refs = [
             HostRef(id=h["id"], hostname=h["hostname"], group=h["group"], category=h["category"])
             for h in host_dicts
         ]
         raw = await asyncio.wait_for(provider.fetch_markers(refs, now_ts), timeout)
+        result_count = 0
         for h in host_dicts:
             ov = normalize_overlay(raw.get(h["id"])) if isinstance(raw, dict) else None
             if ov is not None:
                 h["overlay"] = ov
+                result_count += 1
+        telemetry.success(
+            ts=int(time.time()),
+            latency_ms=(time.perf_counter() - started) * 1000,
+            result_count=result_count,
+            operation="markers",
+        )
     except Exception as exc:
+        telemetry.failure(
+            ts=int(time.time()),
+            latency_ms=(time.perf_counter() - started) * 1000,
+            error=exc,
+            operation="markers",
+        )
         log.warning("overlay fetch_markers failed: %r", exc)
 
 
@@ -69,10 +93,25 @@ async def _fetch_overlay_host(app: FastAPI, ref: Any, now_ts: int) -> dict[str, 
     if provider is None:
         return None
     timeout = getattr(app.state, "overlay_timeout", 1.0)
+    telemetry = _overlay_telemetry(app)
+    started = time.perf_counter()
     try:
         raw = await asyncio.wait_for(provider.fetch_host(ref, now_ts), timeout)
-        return normalize_overlay(raw)
+        normalized = normalize_overlay(raw)
+        telemetry.success(
+            ts=int(time.time()),
+            latency_ms=(time.perf_counter() - started) * 1000,
+            result_count=len(normalized.get("entries", [])) if normalized else 0,
+            operation="host",
+        )
+        return normalized
     except Exception as exc:
+        telemetry.failure(
+            ts=int(time.time()),
+            latency_ms=(time.perf_counter() - started) * 1000,
+            error=exc,
+            operation="host",
+        )
         log.warning("overlay fetch_host failed: %r", exc)
         return None
 
@@ -86,6 +125,7 @@ def _make_lifespan(dsn: str):
         log.info("lifespan: repo initialized (%s)", type(repo).__name__)
 
         app.state.overlay = load_overlay_provider()
+        app.state.overlay_telemetry = OverlayTelemetry(enabled=app.state.overlay is not None)
         app.state.overlay_timeout = float(os.environ.get("DUT_PULSE_OVERLAY_TIMEOUT_SEC", "1.0"))
 
         sched = None
@@ -131,7 +171,11 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
 
     @app.get("/health")
     async def health() -> dict[str, Any]:
-        return {"ok": True, "version": __version__}
+        return {
+            "ok": True,
+            "version": __version__,
+            "overlay": _overlay_telemetry(app).snapshot(),
+        }
 
     # ---- summary ----
     @app.get("/api/summary")

@@ -44,6 +44,7 @@ describe("StateBadge", () => {
     expect(marker).toBeInTheDocument();
     expect(marker.getAttribute("title")).toBe("alice · proj");
     expect(marker.getAttribute("aria-label")).toBe("alice · proj");
+    expect(marker).toHaveTextContent("预约");
   });
 
   it("overlay marker falls back to 已预约 when no label", () => {

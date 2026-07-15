@@ -216,12 +216,11 @@ interface PositionedReservation {
   widthPct: number;
 }
 
-function positionReservations(
+function positionReservationsInRange(
   entries: OverlayEntry[],
-  buckets: TimelineBuckets,
+  windowStart: number,
+  windowEnd: number,
 ): PositionedReservation[] {
-  const windowStart = buckets.start_ts;
-  const windowEnd = windowStart + buckets.count * buckets.bucket_sec;
   const span = windowEnd - windowStart;
   if (span <= 0) return [];
 
@@ -239,23 +238,42 @@ function positionReservations(
   });
 }
 
+function positionReservations(
+  entries: OverlayEntry[],
+  buckets: TimelineBuckets,
+): PositionedReservation[] {
+  return positionReservationsInRange(
+    entries,
+    buckets.start_ts,
+    buckets.start_ts + buckets.count * buckets.bucket_sec,
+  );
+}
+
 interface ReservationBandProps {
   reservations: PositionedReservation[];
   onEnter: (rect: DOMRect, entry: OverlayEntry) => void;
   onLeave: () => void;
+  testId?: string;
+  itemTestIdPrefix?: string;
 }
 
-function ReservationBand({ reservations, onEnter, onLeave }: ReservationBandProps) {
+function ReservationBand({
+  reservations,
+  onEnter,
+  onLeave,
+  testId = "timeline-reservation-band",
+  itemTestIdPrefix = "timeline-reservation",
+}: ReservationBandProps) {
   return (
     <div
-      data-testid="timeline-reservation-band"
+      data-testid={testId}
       className="relative h-[18px] w-full overflow-hidden rounded-[2px] bg-border/30"
     >
       {reservations.map(({ entry, sourceIndex, leftPct, widthPct }) => (
         <button
           key={`${entry.start_ts}-${entry.end_ts}-${sourceIndex}`}
           type="button"
-          data-testid={`timeline-reservation-${sourceIndex}`}
+          data-testid={`${itemTestIdPrefix}-${sourceIndex}`}
           aria-label={`${entry.label} · ${entry.detail}`}
           className="absolute inset-y-0 flex min-w-0 items-center justify-center overflow-hidden
                      whitespace-nowrap rounded-[2px] border border-[#7C8CFF]/90 bg-[#7C8CFF]/25
@@ -300,6 +318,13 @@ export function StateTimeline({
   const reservations = hasBuckets && buckets
     ? positionReservations(overlayEntries, buckets)
     : [];
+  const historyEnd = hasBuckets && buckets
+    ? buckets.start_ts + buckets.count * buckets.bucket_sec
+    : 0;
+  const upcomingEnd = historyEnd + 7 * 86400;
+  const upcomingReservations = historyEnd > 0
+    ? positionReservationsInRange(overlayEntries, historyEnd, upcomingEnd)
+    : [];
 
   function showReservation(rect: DOMRect, entry: OverlayEntry) {
     show(
@@ -343,6 +368,40 @@ export function StateTimeline({
             );
           })}
         </div>
+      )}
+
+      {upcomingReservations.length > 0 && (
+        <section
+          data-testid="timeline-upcoming-reservations"
+          aria-label="未来七天预订"
+          className="mb-3 rounded-md border border-[#7C8CFF]/25 bg-[#7C8CFF]/[0.06] px-2.5 py-2"
+        >
+          <div className="mb-1.5 flex items-center justify-between font-mono text-[9px] tracking-[0.14em] text-fg-muted">
+            <span>未来预订 · 7D</span>
+            <span>NOW → +7D</span>
+          </div>
+          <ReservationBand
+            reservations={upcomingReservations}
+            onEnter={showReservation}
+            onLeave={hide}
+            testId="timeline-upcoming-reservation-band"
+            itemTestIdPrefix="timeline-upcoming-reservation"
+          />
+          <div className="relative mt-1 h-3 font-mono text-[8px] text-fg-subtle">
+            {[0, 1, 3, 5, 7].map((day) => (
+              <span
+                key={day}
+                className="absolute whitespace-nowrap"
+                style={{
+                  left: `${(day / 7) * 100}%`,
+                  transform: day === 0 ? undefined : day === 7 ? "translateX(-100%)" : "translateX(-50%)",
+                }}
+              >
+                {day === 0 ? "NOW" : `+${day}D`}
+              </span>
+            ))}
+          </div>
+        </section>
       )}
 
       {hasBuckets && buckets && (

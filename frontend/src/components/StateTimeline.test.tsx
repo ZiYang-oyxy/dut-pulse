@@ -1,4 +1,4 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { renderWithProviders } from "../test/render";
 import { StateTimeline } from "./StateTimeline";
 import type { TimelineBuckets } from "../types";
@@ -131,8 +131,9 @@ test("clips reservations to the bucket window and ignores invisible ranges", () 
     left: "0%",
     width: `${(2 / 24) * 100}%`,
   });
-  expect(screen.queryByText("outside")).not.toBeInTheDocument();
-  expect(screen.queryByText("invalid")).not.toBeInTheDocument();
+  const historical = within(screen.getByTestId("timeline-tracks"));
+  expect(historical.queryByText("outside")).not.toBeInTheDocument();
+  expect(historical.queryByText("invalid")).not.toBeInTheDocument();
 });
 
 test("shows reservation details on hover and omits an empty reservation track", () => {
@@ -166,6 +167,45 @@ test("shows reservation details on hover and omits an empty reservation track", 
     />,
   );
   expect(screen.queryByTestId("timeline-reservation-row")).not.toBeInTheDocument();
+});
+
+test("renders upcoming reservations on an independent seven-day schedule", () => {
+  const buckets = makeBuckets();
+  const now = buckets.start_ts + buckets.count * buckets.bucket_sec;
+  renderWithProviders(
+    <StateTimeline
+      segments={[{ ts: buckets.start_ts, state: "FREE", duration_sec: 86400 }]}
+      buckets={buckets}
+      window="24h"
+      overlayEntries={[
+        { start_ts: now + 86400, end_ts: now + 2 * 86400, label: "alice", detail: "future" },
+        { start_ts: now + 8 * 86400, end_ts: now + 9 * 86400, label: "outside", detail: "later" },
+        { start_ts: now - 7200, end_ts: now + 3600, label: "active", detail: "cross-now" },
+      ]}
+    />,
+  );
+
+  const schedule = screen.getByTestId("timeline-upcoming-reservations");
+  expect(schedule).toHaveTextContent("未来预订");
+  expect(screen.getByTestId("timeline-upcoming-reservation-0")).toHaveTextContent("alice");
+  expect(screen.getByTestId("timeline-upcoming-reservation-2")).toHaveStyle({ left: "0%" });
+  expect(schedule).not.toHaveTextContent("outside");
+});
+
+test("omits upcoming schedule when no reservation intersects the next seven days", () => {
+  const buckets = makeBuckets();
+  const now = buckets.start_ts + buckets.count * buckets.bucket_sec;
+  renderWithProviders(
+    <StateTimeline
+      segments={[{ ts: buckets.start_ts, state: "FREE", duration_sec: 86400 }]}
+      buckets={buckets}
+      window="24h"
+      overlayEntries={[
+        { start_ts: now + 8 * 86400, end_ts: now + 9 * 86400, label: "later", detail: "outside" },
+      ]}
+    />,
+  );
+  expect(screen.queryByTestId("timeline-upcoming-reservations")).not.toBeInTheDocument();
 });
 
 test("hover login cell mounts tooltip with detail and overflow", () => {

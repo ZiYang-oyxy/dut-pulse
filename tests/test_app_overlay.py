@@ -144,10 +144,18 @@ async def _get(app, url):
 
 @pytest.mark.anyio
 async def test_list_with_overlay():
-    r = await _get(_make(_GoodProvider()), "/api/hosts?limit=10")
+    app = _make(_GoodProvider())
+    r = await _get(app, "/api/hosts?limit=10")
     assert r.status_code == 200
     h = r.json()["hosts"][0]
     assert h["overlay"]["marker"] is True and h["overlay"]["marker_label"] == "alice"
+    health = (await _get(app, "/health")).json()["overlay"]
+    assert health["enabled"] is True
+    assert health["last_operation"] == "markers"
+    assert health["last_success_ts"] is not None
+    assert health["consecutive_failures"] == 0
+    assert health["last_result_count"] == 1
+    assert health["last_latency_ms"] >= 0
 
 
 @pytest.mark.anyio
@@ -159,17 +167,26 @@ async def test_list_no_provider_no_field():
 
 @pytest.mark.anyio
 async def test_list_provider_boom_still_200():
-    r = await _get(_make(_BoomProvider()), "/api/hosts?limit=10")
+    app = _make(_BoomProvider())
+    r = await _get(app, "/api/hosts?limit=10")
     assert r.status_code == 200
     assert "overlay" not in r.json()["hosts"][0]
+    health = (await _get(app, "/health")).json()["overlay"]
+    assert health["last_error_ts"] is not None
+    assert health["last_error_type"] == "RuntimeError"
+    assert health["consecutive_failures"] == 1
 
 
 @pytest.mark.anyio
 async def test_detail_with_overlay_toplevel():
-    r = await _get(_make(_GoodProvider()), "/api/hosts/1")
+    app = _make(_GoodProvider())
+    r = await _get(app, "/api/hosts/1")
     assert r.status_code == 200
     body = r.json()
     assert body["overlay"]["entries"][0]["label"] == "alice"  # 顶层,非 body["host"]
+    health = (await _get(app, "/health")).json()["overlay"]
+    assert health["last_operation"] == "host"
+    assert health["last_result_count"] == 1
 
 
 @pytest.mark.anyio
