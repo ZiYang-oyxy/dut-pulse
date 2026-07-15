@@ -84,3 +84,56 @@ def load_overlay_provider() -> OverlayProvider | None:
     except Exception as exc:
         log.warning("overlay provider configured but failed to load: %s", exc, exc_info=True)
         return None
+
+
+_MAX_ENTRIES = 64
+_MAX_TEXT = 200
+
+
+def _clean_text(v: object) -> str | None:
+    if v is None:
+        return None
+    if not isinstance(v, str):
+        return None
+    return v[:_MAX_TEXT] or None
+
+
+def normalize_overlay(raw: object) -> dict | None:
+    """把 provider 返回的 HostOverlay 校验+转成纯 JSON dict;任何畸形输入返回 None,不抛出。
+
+    输出仅含 bool|str|int|list|dict|None。entries 按 start_ts 升序、丢弃 end<start、设上限。
+    """
+    try:
+        if not isinstance(raw, HostOverlay):
+            return None
+        entries_out: list[dict] = []
+        raw_entries = raw.entries if isinstance(raw.entries, (list, tuple)) else []
+        for e in raw_entries:
+            if not isinstance(e, OverlayEntry):
+                continue
+            if (
+                isinstance(e.start_ts, bool)
+                or not isinstance(e.start_ts, int)
+                or isinstance(e.end_ts, bool)
+                or not isinstance(e.end_ts, int)
+            ):
+                continue
+            if e.end_ts < e.start_ts:
+                continue
+            label = _clean_text(e.label)
+            detail = _clean_text(e.detail)
+            if label is None or detail is None:
+                continue
+            entries_out.append(
+                {"start_ts": e.start_ts, "end_ts": e.end_ts, "label": label, "detail": detail}
+            )
+        entries_out.sort(key=lambda d: (d["start_ts"], d["end_ts"]))
+        entries_out = entries_out[:_MAX_ENTRIES]
+        return {
+            "marker": bool(raw.marker),
+            "marker_label": _clean_text(raw.marker_label),
+            "marker_tooltip": _clean_text(raw.marker_tooltip),
+            "entries": entries_out,
+        }
+    except Exception:
+        return None
