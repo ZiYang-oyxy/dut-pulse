@@ -80,6 +80,44 @@ test("renders header, kpi, timeline, sessions", async () => {
   });
 });
 
+test("renders reservations only as the first timeline track", async () => {
+  const startTs = 1_700_000_000;
+  server.use(
+    http.get("/api/hosts/7", () =>
+      HttpResponse.json({
+        ...HOST_DETAIL,
+        timeline: [{ ts: startTs, state: "FREE", duration_sec: 86400 }],
+        buckets: {
+          count: 24,
+          bucket_sec: 3600,
+          start_ts: startTs,
+          login: Array(24).fill(0),
+          reboot: Array(24).fill(0),
+          login_detail: Array.from({ length: 24 }, () => []),
+          login_overflow: Array(24).fill(0),
+        },
+        overlay: {
+          marker: true,
+          entries: [
+            {
+              start_ts: startTs + 3600,
+              end_ts: startTs + 10800,
+              label: "alice",
+              detail: "project-a",
+            },
+          ],
+        },
+      }),
+    ),
+  );
+
+  renderWithProviders(<App />, { route: "/hosts/7?window=24h" });
+
+  expect(await screen.findByTestId("timeline-reservation-row")).toBeInTheDocument();
+  expect(screen.getByTestId("timeline-reservation-0")).toHaveTextContent("alice");
+  expect(screen.queryByTestId("overlay-entries")).not.toBeInTheDocument();
+});
+
 test("shows inline local TagEditor and does not render backend-only tags", async () => {
   const user = userEvent.setup();
   addTag("调试中");

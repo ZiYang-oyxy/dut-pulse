@@ -9,7 +9,6 @@ import { HostHeader } from "../components/HostHeader";
 import { KpiGrid } from "../components/KpiGrid";
 import { StateTimeline } from "../components/StateTimeline";
 import { SessionTable } from "../components/SessionTable";
-import { OverlayEntries } from "../components/OverlayEntries";
 import { ErrorBanner } from "../components/ui/ErrorBanner";
 import { Skeleton } from "../components/ui/Skeleton";
 
@@ -87,8 +86,8 @@ export default function HostDetailPage() {
             buckets={q.data.buckets}
             window={win}
             onWindowChange={setWindow}
+            overlayEntries={q.data.overlay?.entries}
           />
-          <OverlayEntries overlay={q.data.overlay} />
           <SessionTable sessions={q.data.sessions} />
         </>
       )}
