@@ -259,7 +259,7 @@ function ReservationBand({ reservations, onEnter, onLeave }: ReservationBandProp
           aria-label={`${entry.label} · ${entry.detail}`}
           className="absolute inset-y-0 flex min-w-0 items-center justify-center overflow-hidden
                      whitespace-nowrap rounded-[2px] border border-[#7C8CFF]/90 bg-[#7C8CFF]/25
-                     px-1 font-mono text-[9px] font-semibold text-[#C7CEFF]
+                     p-0 font-mono text-[9px] font-semibold text-[#C7CEFF]
                      shadow-[inset_0_0_8px_rgba(124,140,255,.18)]
                      focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A9B4FF]"
           style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
@@ -268,7 +268,7 @@ function ReservationBand({ reservations, onEnter, onLeave }: ReservationBandProp
           onFocus={(event) => onEnter(event.currentTarget.getBoundingClientRect(), entry)}
           onBlur={onLeave}
         >
-          <span className="block min-w-0 overflow-hidden text-ellipsis">{entry.label}</span>
+          <span className="block min-w-0 overflow-hidden text-ellipsis px-1">{entry.label}</span>
         </button>
       ))}
     </div>
