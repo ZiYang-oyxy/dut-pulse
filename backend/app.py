@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import time
@@ -23,6 +24,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
 
+from backend.overlay import HostRef, load_overlay_provider, normalize_overlay
 from backend.repo import Repo, make_repo
 from backend.repo.repo import PgRepo
 from backend.version import __version__
@@ -39,6 +41,42 @@ def _cpu_busy_pct(cpu_idle_pct: Any) -> Any:
     return round(max(0.0, min(100.0, 100.0 - float(cpu_idle_pct))), 1)
 
 
+async def _apply_overlay_markers(
+    app: FastAPI, host_dicts: list[dict[str, Any]], now_ts: int
+) -> None:
+    """给 host 列表 fail-open 拌 overlay.marker。app.state.overlay 为 None 时不动。"""
+    provider = getattr(app.state, "overlay", None)
+    if provider is None:
+        return
+    timeout = getattr(app.state, "overlay_timeout", 1.0)
+    try:
+        refs = [
+            HostRef(id=h["id"], hostname=h["hostname"], group=h["group"], category=h["category"])
+            for h in host_dicts
+        ]
+        raw = await asyncio.wait_for(provider.fetch_markers(refs, now_ts), timeout)
+        for h in host_dicts:
+            ov = normalize_overlay(raw.get(h["id"])) if isinstance(raw, dict) else None
+            if ov is not None:
+                h["overlay"] = ov
+    except Exception as exc:
+        log.warning("overlay fetch_markers failed: %r", exc)
+
+
+async def _fetch_overlay_host(app: FastAPI, ref: Any, now_ts: int) -> dict[str, Any] | None:
+    """详情页 fail-open 拿单 host overlay dict;失败返回 None。"""
+    provider = getattr(app.state, "overlay", None)
+    if provider is None:
+        return None
+    timeout = getattr(app.state, "overlay_timeout", 1.0)
+    try:
+        raw = await asyncio.wait_for(provider.fetch_host(ref, now_ts), timeout)
+        return normalize_overlay(raw)
+    except Exception as exc:
+        log.warning("overlay fetch_host failed: %r", exc)
+        return None
+
+
 def _make_lifespan(dsn: str):
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -46,6 +84,9 @@ def _make_lifespan(dsn: str):
         await repo.init()
         app.state.repo = repo
         log.info("lifespan: repo initialized (%s)", type(repo).__name__)
+
+        app.state.overlay = load_overlay_provider()
+        app.state.overlay_timeout = float(os.environ.get("DUT_PULSE_OVERLAY_TIMEOUT_SEC", "1.0"))
 
         sched = None
         # 默认起 scheduler;DUT_PULSE_SCHED=0 跳过 (本地起读路径自测用)。
@@ -420,6 +461,7 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
                     "reboot_heatmap": reboot_hm.get(hid, [0] * buckets),
                 }
             )
+        await _apply_overlay_markers(app, hosts_out, now)
         return {
             "hosts": hosts_out,
             "total": total,
@@ -656,7 +698,7 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
         else:
             tags_v = tags_raw or []
 
-        return {
+        result: dict[str, Any] = {
             "host": {
                 "id": d["id"],
                 "hostname": d["hostname"],
@@ -676,6 +718,19 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
             "sessions": sessions,
             "buckets": buckets_out,
         }
+        _ov = await _fetch_overlay_host(
+            app,
+            HostRef(
+                id=d["id"],
+                hostname=d["hostname"],
+                group=d.get("group_name"),
+                category=d.get("category"),
+            ),
+            now,
+        )
+        if _ov is not None:
+            result["overlay"] = _ov
+        return result
 
     # ---- insights: utilization ranking ----
     @app.get("/api/insights/utilization")
