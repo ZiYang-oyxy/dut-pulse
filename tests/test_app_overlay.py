@@ -179,3 +179,10 @@ async def test_list_provider_timeout_still_200():
     r = await _get(app, "/api/hosts?limit=10")
     assert r.status_code == 200
     assert "overlay" not in r.json()["hosts"][0]
+
+
+@pytest.mark.anyio
+async def test_detail_no_provider_no_field():
+    r = await _get(_make(None), "/api/hosts/1")
+    assert r.status_code == 200
+    assert "overlay" not in r.json()
