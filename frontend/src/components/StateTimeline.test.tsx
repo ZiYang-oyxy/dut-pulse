@@ -72,6 +72,102 @@ test("renders three rows + axis + NOW marker when buckets present", () => {
   expect(screen.getByTestId("timeline-now")).toBeInTheDocument();
 });
 
+test("renders reservation as the first track with centered label", () => {
+  const buckets = makeBuckets();
+  renderWithProviders(
+    <StateTimeline
+      segments={[{ ts: buckets.start_ts, state: "FREE", duration_sec: 86400 }]}
+      buckets={buckets}
+      window="24h"
+      overlayEntries={[
+        {
+          start_ts: buckets.start_ts + 3600,
+          end_ts: buckets.start_ts + 10800,
+          label: "alice",
+          detail: "project-a",
+        },
+      ]}
+    />,
+  );
+
+  const tracks = screen.getByTestId("timeline-tracks");
+  expect(tracks.firstElementChild).toBe(screen.getByTestId("timeline-reservation-row"));
+  expect(screen.getByTestId("timeline-reservation-0")).toHaveTextContent("alice");
+  expect(screen.queryByText("进行中")).not.toBeInTheDocument();
+});
+
+test("clips reservations to the bucket window and ignores invisible ranges", () => {
+  const buckets = makeBuckets();
+  const end = buckets.start_ts + buckets.count * buckets.bucket_sec;
+  renderWithProviders(
+    <StateTimeline
+      segments={[{ ts: buckets.start_ts, state: "FREE", duration_sec: 86400 }]}
+      buckets={buckets}
+      window="24h"
+      overlayEntries={[
+        {
+          start_ts: buckets.start_ts - 3600,
+          end_ts: buckets.start_ts + 7200,
+          label: "alice",
+          detail: "project-a",
+        },
+        {
+          start_ts: end + 1,
+          end_ts: end + 3600,
+          label: "outside",
+          detail: "project-b",
+        },
+        {
+          start_ts: buckets.start_ts + 100,
+          end_ts: buckets.start_ts + 100,
+          label: "invalid",
+          detail: "project-c",
+        },
+      ]}
+    />,
+  );
+
+  expect(screen.getByTestId("timeline-reservation-0")).toHaveStyle({
+    left: "0%",
+    width: `${(2 / 24) * 100}%`,
+  });
+  expect(screen.queryByText("outside")).not.toBeInTheDocument();
+  expect(screen.queryByText("invalid")).not.toBeInTheDocument();
+});
+
+test("shows reservation details on hover and omits an empty reservation track", () => {
+  const buckets = makeBuckets();
+  const { rerender } = renderWithProviders(
+    <StateTimeline
+      segments={[{ ts: buckets.start_ts, state: "FREE", duration_sec: 86400 }]}
+      buckets={buckets}
+      window="24h"
+      overlayEntries={[
+        {
+          start_ts: buckets.start_ts + 3600,
+          end_ts: buckets.start_ts + 7200,
+          label: "alice",
+          detail: "project-a",
+        },
+      ]}
+    />,
+  );
+
+  fireEvent.mouseEnter(screen.getByTestId("timeline-reservation-0"));
+  expect(screen.getByTestId("cell-tooltip")).toHaveTextContent("alice");
+  expect(screen.getByTestId("cell-tooltip")).toHaveTextContent("project-a");
+
+  rerender(
+    <StateTimeline
+      segments={[{ ts: buckets.start_ts, state: "FREE", duration_sec: 86400 }]}
+      buckets={buckets}
+      window="24h"
+      overlayEntries={[]}
+    />,
+  );
+  expect(screen.queryByTestId("timeline-reservation-row")).not.toBeInTheDocument();
+});
+
 test("hover login cell mounts tooltip with detail and overflow", () => {
   const buckets = makeBuckets();
   buckets.login[3] = 7;

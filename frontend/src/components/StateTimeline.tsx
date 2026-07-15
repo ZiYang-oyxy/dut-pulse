@@ -1,12 +1,13 @@
 import { useMemo, type MouseEvent } from "react";
 import type {
+  OverlayEntry,
   State,
   TimelineSegment,
   TimelineBuckets,
   Window,
 } from "../types";
 import { stateLabel, loginHeatColor, rebootHeatColor } from "../lib/states";
-import { formatDuration } from "../lib/format";
+import { formatDuration, formatTsShort } from "../lib/format";
 import { CellTooltip, useCellTooltip } from "./ui/CellTooltip";
 
 interface Props {
@@ -14,6 +15,7 @@ interface Props {
   buckets?: TimelineBuckets;
   window?: Window;
   onWindowChange?: (w: Window) => void;
+  overlayEntries?: OverlayEntry[];
 }
 
 const WINDOWS: Window[] = ["24h", "7d", "30d"];
@@ -207,11 +209,78 @@ function StateBand({ segments }: StateBandProps) {
   );
 }
 
+interface PositionedReservation {
+  entry: OverlayEntry;
+  sourceIndex: number;
+  leftPct: number;
+  widthPct: number;
+}
+
+function positionReservations(
+  entries: OverlayEntry[],
+  buckets: TimelineBuckets,
+): PositionedReservation[] {
+  const windowStart = buckets.start_ts;
+  const windowEnd = windowStart + buckets.count * buckets.bucket_sec;
+  const span = windowEnd - windowStart;
+  if (span <= 0) return [];
+
+  return entries.flatMap((entry, sourceIndex) => {
+    if (entry.end_ts <= entry.start_ts) return [];
+    const start = Math.max(entry.start_ts, windowStart);
+    const end = Math.min(entry.end_ts, windowEnd);
+    if (end <= start) return [];
+    return [{
+      entry,
+      sourceIndex,
+      leftPct: ((start - windowStart) / span) * 100,
+      widthPct: ((end - start) / span) * 100,
+    }];
+  });
+}
+
+interface ReservationBandProps {
+  reservations: PositionedReservation[];
+  onEnter: (rect: DOMRect, entry: OverlayEntry) => void;
+  onLeave: () => void;
+}
+
+function ReservationBand({ reservations, onEnter, onLeave }: ReservationBandProps) {
+  return (
+    <div
+      data-testid="timeline-reservation-band"
+      className="relative h-[18px] w-full overflow-hidden rounded-[2px] bg-border/30"
+    >
+      {reservations.map(({ entry, sourceIndex, leftPct, widthPct }) => (
+        <button
+          key={`${entry.start_ts}-${entry.end_ts}-${sourceIndex}`}
+          type="button"
+          data-testid={`timeline-reservation-${sourceIndex}`}
+          aria-label={`${entry.label} · ${entry.detail}`}
+          className="absolute inset-y-0 flex min-w-0 items-center justify-center overflow-hidden
+                     whitespace-nowrap rounded-[2px] border border-[#7C8CFF]/90 bg-[#7C8CFF]/25
+                     px-1 font-mono text-[9px] font-semibold text-[#C7CEFF]
+                     shadow-[inset_0_0_8px_rgba(124,140,255,.18)]
+                     focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A9B4FF]"
+          style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+          onMouseEnter={(event) => onEnter(event.currentTarget.getBoundingClientRect(), entry)}
+          onMouseLeave={onLeave}
+          onFocus={(event) => onEnter(event.currentTarget.getBoundingClientRect(), entry)}
+          onBlur={onLeave}
+        >
+          <span className="block min-w-0 overflow-hidden text-ellipsis">{entry.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function StateTimeline({
   segments,
   buckets,
   window: win,
   onWindowChange,
+  overlayEntries = [],
 }: Props) {
   const { tip, show, hide } = useCellTooltip();
 
@@ -228,6 +297,22 @@ export function StateTimeline({
 
   const winFinal: Window = win ?? "7d";
   const hasBuckets = !!buckets && buckets.count > 0;
+  const reservations = hasBuckets && buckets
+    ? positionReservations(overlayEntries, buckets)
+    : [];
+
+  function showReservation(rect: DOMRect, entry: OverlayEntry) {
+    show(
+      rect,
+      <span className="flex flex-col gap-0.5 text-[11px]">
+        <span className="font-semibold text-fg">{entry.label}</span>
+        {entry.detail && <span className="text-fg-muted">{entry.detail}</span>}
+        <span className="font-mono text-[10px] text-fg-subtle">
+          {formatTsShort(entry.start_ts)} – {formatTsShort(entry.end_ts)}
+        </span>
+      </span>,
+    );
+  }
 
   return (
     <div
@@ -261,7 +346,23 @@ export function StateTimeline({
       )}
 
       {hasBuckets && buckets && (
-        <div className="relative flex flex-col gap-1.5">
+        <div data-testid="timeline-tracks" className="relative flex flex-col gap-1.5">
+          {reservations.length > 0 && (
+            <div
+              data-testid="timeline-reservation-row"
+              className="grid grid-cols-[56px_1fr] items-center gap-2.5"
+            >
+              <div className="text-right text-[9px] text-fg-muted font-mono tracking-[0.16em] uppercase">
+                预订
+              </div>
+              <ReservationBand
+                reservations={reservations}
+                onEnter={showReservation}
+                onLeave={hide}
+              />
+            </div>
+          )}
+
           {/* 登录行 */}
           <div className="grid grid-cols-[56px_1fr] items-center gap-2.5">
             <div className="text-right text-[9px] text-fg-muted font-mono tracking-[0.16em] uppercase">
@@ -350,7 +451,7 @@ export function StateTimeline({
             <StateBand segments={segments} />
           </div>
 
-          {/* NOW 红虚线:贴右边贯穿三轨 */}
+          {/* NOW 红虚线:贴右边贯穿全部可见轨道 */}
           <div
             data-testid="timeline-now"
             aria-hidden
@@ -374,6 +475,9 @@ export function StateTimeline({
 
       {hasBuckets && buckets && (
         <div className="mt-2.5 pt-2 border-t border-dashed border-border flex flex-wrap gap-x-3.5 gap-y-1 text-[9px] uppercase tracking-[0.1em] text-fg-muted">
+          {reservations.length > 0 && (
+            <LegendSwatch color="#7C8CFF" label="预订占用" opacity={0.7} />
+          )}
           <LegendRamp variant="login" label="登录(色深=频次)" />
           <LegendRamp variant="reboot" label="重启" />
           <LegendSwatch color="var(--state-busy)" label={stateLabel("BUSY")} />
