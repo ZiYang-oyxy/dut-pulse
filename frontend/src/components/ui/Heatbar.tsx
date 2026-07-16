@@ -26,6 +26,11 @@ interface Props {
   ariaLabel?: string;
   testId?: string;
   /**
+   * 被预约覆盖的桶索引集合(原始 heatmap 索引,与 data-idx 同基准)。
+   * 命中的桶右上角叠一个紫色小点,标识"该时段有人预约"。
+   */
+  reservedIdx?: Set<number>;
+  /**
    * 逐桶悬停回调(零延迟富信息浮层)。idx 为原始 heatmap 索引(已含 skipped)。
    * dist 仅在桶内多状态共存时透出,单状态/NONE 桶为 undefined。
    */
@@ -42,6 +47,7 @@ export function Heatbar({
   buckets,
   ariaLabel = "state heatmap",
   testId,
+  reservedIdx,
   onCellEnter,
   onCellLeave,
 }: Props) {
@@ -100,12 +106,15 @@ export function Heatbar({
       {visible.map((b, i) => {
         const dom = bucketDom(b);
         const dist = bucketDist(b);
+        const idx = i + skipped;
+        const reserved = reservedIdx?.has(idx) ?? false;
         return (
         <div
-          key={i + skipped}
-          data-testid={`${cellTestIdPrefix}-cell-${i + skipped}`}
+          key={idx}
+          data-testid={`${cellTestIdPrefix}-cell-${idx}`}
           data-state={dom}
-          data-idx={i + skipped}
+          data-idx={idx}
+          data-reserved={reserved ? "true" : undefined}
           data-dist={dist ? JSON.stringify(dist) : undefined}
           className={`relative flex-1 group ${bucketBg(dom)}`}
           // 无回调时退化为原生 title 兜底,保持既有行为;
@@ -116,6 +125,17 @@ export function Heatbar({
             aria-hidden="true"
             className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-accent opacity-0 group-hover:opacity-100 shadow-[0_0_6px_var(--accent)] transition-opacity"
           />
+          {reserved && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 flex items-center justify-center"
+            >
+              <span
+                data-testid={`${cellTestIdPrefix}-resv-${idx}`}
+                className="h-[5px] w-[5px] rounded-full bg-black"
+              />
+            </span>
+          )}
         </div>
         );
       })}

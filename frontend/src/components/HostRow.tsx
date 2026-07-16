@@ -1,11 +1,12 @@
 import { useNavigate } from "react-router-dom";
-import { memo, useState, useRef, useSyncExternalStore, type CSSProperties } from "react";
+import { memo, useMemo, useState, useRef, useSyncExternalStore, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { Pencil } from "lucide-react";
+import { Pencil, CalendarClock } from "lucide-react";
 import type { HostListItem, State, Window } from "../types";
 import { formatDuration, formatPct } from "../lib/format";
 import { vacancyColor, stateLabel, stateDot } from "../lib/states";
 import { formatBucketRange } from "../lib/bucketTime";
+import { bucketReservations } from "../lib/bucketReservation";
 import { useClampedAnchor } from "../lib/useClampedAnchor";
 import { getHostTagsSnapshot, subscribe } from "../lib/localStore";
 import { TagEditor } from "./TagEditor";
@@ -182,6 +183,23 @@ export const HostRow = memo(function HostRow({ host, window: win, loginMax, rebo
   const nav = useNavigate();
   const { tip, show, hide } = useCellTooltip();
   const c = host.current;
+
+  // 预约叠加:把 overlay.entries 映射到活跃热力条的桶索引。
+  // reservedIdx 决定哪些桶叠紫点;resvByBucket 供 hover 时取该桶预约人。
+  // now 取一次并共享给 formatBucketRange,保证点位与桶时间轴同一基准。
+  const now = Date.now();
+  const resvByBucket = useMemo(
+    () => bucketReservations(host.overlay?.entries ?? [], win, host.heatmap.length, now),
+    [host.overlay, win, host.heatmap.length, now],
+  );
+  const reservedIdx = useMemo(() => new Set(resvByBucket.keys()), [resvByBucket]);
+
+  // 「活跃来源」列:当前正被预约(marker=true)时,覆盖成预约人 + 日历 icon;
+  // 否则维持原样显示当前登录用户 `user@ip ×N`。
+  const marked = host.overlay?.marker === true;
+  const reserveLabel = host.overlay?.marker_label ?? null;
+  const reserveTooltip = host.overlay?.marker_tooltip ?? null;
+
   // 「活跃来源」列(P2-11):top_user 是当前最活跃用户,top_user_from 是其来源 IP,
   // active_users 是当前活跃用户总数。展示格式 `user@ip ×N`,N 仅在 ≥2 时显示,避免
   // active_users=1 时多余的 ×1。无 top_user 时回退到 `—`(覆盖 UNREACH / 空闲场景)。
@@ -230,7 +248,20 @@ export const HostRow = memo(function HostRow({ host, window: win, loginMax, rebo
       <td className="px-3 py-1.5 font-mono text-sm text-fg-muted">{ipCell}</td>
       <td className="px-3 py-1.5"><StateBadge state={host.state} stale={host.stale} overlay={host.overlay} /></td>
       <td className="px-3 py-1.5 text-sm text-right tabular-nums">{formatDuration(c.min_idle_sec)}</td>
-      <td className="px-3 py-1.5 text-sm text-fg-muted">{userCell}</td>
+      <td className="px-3 py-1.5 text-sm text-fg-muted">
+        {marked ? (
+          <span
+            data-testid={`reserve-user-${host.id}`}
+            title={reserveTooltip ?? undefined}
+            className="inline-flex items-center gap-1 text-[#A9B4FF] cursor-help"
+          >
+            <Icon as={CalendarClock} size={12} aria-hidden="true" />
+            <span className="font-mono">{reserveLabel ?? "已预约"}</span>
+          </span>
+        ) : (
+          userCell
+        )}
+      </td>
       <td className="px-3 py-1.5"><CategoryChip value={host.category} /></td>
       <td className="px-3 py-1.5"><GroupChip value={host.group} /></td>
       <td className="px-3 py-1.5"><LocalTagsCell hostId={host.id} /></td>
@@ -284,6 +315,7 @@ export const HostRow = memo(function HostRow({ host, window: win, loginMax, rebo
           <Heatbar
             testId={`heatbar-${host.id}`}
             buckets={host.heatmap}
+            reservedIdx={reservedIdx}
             onCellEnter={(rect, idx, state, dist) => {
               // 多状态桶:按 count 降序展开 top-4,主行同时改为 "{dom} N 次 / 共 M"
               // 让用户先看见代表色占比;单状态桶维持旧行为(只显示状态名)。
@@ -294,6 +326,7 @@ export const HostRow = memo(function HostRow({ host, window: win, loginMax, rebo
                 : [];
               const total = distEntries.reduce((s, [, n]) => s + n, 0);
               const showDist = distEntries.length >= 2;
+              const resv = resvByBucket.get(idx) ?? [];
               show(
                 rect,
                 <span className="flex flex-col gap-0.5">
@@ -327,6 +360,26 @@ export const HostRow = memo(function HostRow({ host, window: win, loginMax, rebo
                           </span>
                         </span>
                       ))}
+                    </span>
+                  )}
+                  {resv.length > 0 && (
+                    <span className="flex flex-col gap-0.5 mt-0.5 pt-0.5 border-t border-border/40">
+                      {resv.slice(0, 4).map((e, k) => (
+                        <span key={k} className="flex items-center gap-1.5">
+                          <span
+                            className="inline-block h-1.5 w-1.5 rounded-full"
+                            style={{ background: "#7C8CFF" }}
+                          />
+                          <span className="text-[#A9B4FF]">预约</span>
+                          <span className="text-fg">{e.label}</span>
+                          {e.detail && (
+                            <span className="text-fg-subtle">· {e.detail}</span>
+                          )}
+                        </span>
+                      ))}
+                      {resv.length > 4 && (
+                        <span className="text-fg-subtle pl-3">+{resv.length - 4} 段</span>
+                      )}
                     </span>
                   )}
                 </span>,

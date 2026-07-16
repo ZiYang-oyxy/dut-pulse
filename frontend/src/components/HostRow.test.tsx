@@ -249,3 +249,95 @@ describe("HostRow 三层布局", () => {
     expect(onLocationChange).not.toHaveBeenCalledWith("/hosts/7");
   });
 });
+
+describe("HostRow 预约叠加", () => {
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  // 24h 窗口 bucket_sec=3600;3 桶数组最后一桶覆盖 [now-3600, now)。
+  function reservedHost(overrides: Partial<HostListItem> = {}): HostListItem {
+    return makeHost({
+      id: 5,
+      overlay: {
+        marker: true,
+        marker_label: "alice.zhang",
+        marker_tooltip: "ada3_soc · 至 07-16 12:00",
+        entries: [
+          {
+            start_ts: nowSec - 1800,
+            end_ts: nowSec - 600,
+            label: "alice.zhang",
+            detail: "ada3_soc",
+          },
+        ],
+      },
+      ...overrides,
+    });
+  }
+
+  it("被预约覆盖的活跃桶叠紫点", () => {
+    wrap(reservedHost());
+    // 最后一桶 idx=2 应带预约点
+    expect(screen.getByTestId("heatbar-5-resv-2")).toBeInTheDocument();
+    // 未被覆盖的桶无点
+    expect(screen.queryByTestId("heatbar-5-resv-0")).toBeNull();
+  });
+
+  it("无 overlay 时活跃桶不叠任何点", () => {
+    wrap(makeHost({ id: 5 }));
+    expect(screen.queryByTestId("heatbar-5-resv-0")).toBeNull();
+    expect(screen.queryByTestId("heatbar-5-resv-2")).toBeNull();
+  });
+
+  it("hover 被预约的活跃桶,tooltip 追加预约人", async () => {
+    const user = userEvent.setup();
+    // entry 的 label 与 marker_label 用不同名字,验证 tooltip 取自 entry。
+    wrap(
+      reservedHost({
+        overlay: {
+          marker: true,
+          marker_label: "alice.zhang",
+          marker_tooltip: "ada3_soc · 至 07-16 12:00",
+          entries: [
+            {
+              start_ts: nowSec - 1800,
+              end_ts: nowSec - 600,
+              label: "carol.entry",
+              detail: "ada3_soc",
+            },
+          ],
+        },
+      }),
+    );
+    const cell = screen.getByTestId("heatbar-5-cell-2");
+    await user.hover(cell);
+    const tip = await screen.findByTestId("cell-tooltip");
+    expect(tip).toHaveTextContent("预约");
+    expect(tip).toHaveTextContent("carol.entry");
+    expect(tip).toHaveTextContent("ada3_soc");
+  });
+
+  it("marker=true 时活跃来源列覆盖成预约人 + icon", () => {
+    wrap(
+      reservedHost({
+        current: { ...HOST.current, top_user: "bob", top_user_from: "192.0.2.1" },
+      }),
+    );
+    const cell = screen.getByTestId("reserve-user-5");
+    expect(cell).toHaveTextContent("alice.zhang");
+    expect(cell).toHaveAttribute("title", "ada3_soc · 至 07-16 12:00");
+    // 当前登录用户 bob 被完全覆盖
+    expect(screen.queryByText(/bob/)).toBeNull();
+  });
+
+  it("marker=false 时活跃来源列维持当前登录用户", () => {
+    wrap(
+      makeHost({
+        id: 5,
+        current: { ...HOST.current, top_user: "bob", top_user_from: "192.0.2.1" },
+        overlay: { marker: false, entries: [] },
+      }),
+    );
+    expect(screen.queryByTestId("reserve-user-5")).toBeNull();
+    expect(screen.getByText(/bob@192\.0\.2\.1/)).toBeInTheDocument();
+  });
+});

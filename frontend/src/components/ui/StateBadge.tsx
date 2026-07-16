@@ -57,28 +57,29 @@ export function StateBadge({ state, stale = false, overlay }: Props) {
       style={containerStyle}
       className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm border
                   font-mono text-[10px] font-bold tracking-[0.04em] leading-none
+                  whitespace-nowrap
                   ${FG[state]} ${dashed}`}
     >
       <span
-        className="w-1.5 h-1.5 rounded-full"
+        className="w-1.5 h-1.5 shrink-0 rounded-full"
         style={dotStyle}
       />
-      {stateLabel(state)}
+      <span className="shrink-0 whitespace-nowrap">{stateLabel(state)}</span>
       {overlay?.marker && (
         <span
           data-testid="overlay-marker"
           role="img"
           aria-label={overlayTitle(overlay)}
           title={overlayTitle(overlay)}
-          className="ml-1 inline-flex items-center gap-0.5 rounded-sm border border-accent/50
+          className="ml-1 inline-flex shrink-0 items-center gap-0.5 rounded-sm border border-accent/50
                      bg-accent/15 px-1 py-px text-[8px] font-semibold tracking-normal text-accent
-                     cursor-help"
+                     whitespace-nowrap cursor-help"
         >
           <Icon as={CalendarClock} size={9} aria-hidden="true" />
           预约
         </span>
       )}
-      {stale && <span className="ml-1 text-fg-subtle text-[9px]">·沉寂</span>}
+      {stale && <span className="ml-1 shrink-0 whitespace-nowrap text-fg-subtle text-[9px]">·沉寂</span>}
     </span>
   );
 }
