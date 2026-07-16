@@ -126,6 +126,7 @@ interface AxisProps {
 }
 
 function AxisRow({ buckets, win }: AxisProps) {
+  // 轴分两段:历史 [0%,50%) + 未来 (50%,100%](未来与历史等长)。
   // 24h 每 6h 一个;7d 每天一个;30d 每 5 天一个。
   const labels = useMemo(() => {
     const out: { left: number; text: string }[] = [];
@@ -134,11 +135,19 @@ function AxisRow({ buckets, win }: AxisProps) {
     if (win === "24h") step = 6;
     else if (win === "7d") step = 24;
     else step = 5;
+    const now = start_ts + count * bucket_sec;
+    // 历史刻度映射到左半 [0%,50%)。
     for (let i = 0; i < count; i += step) {
       const ts = start_ts + i * bucket_sec;
-      out.push({ left: (i / count) * 100, text: bucketLabel(ts, win) });
+      out.push({ left: (i / count) * 50, text: bucketLabel(ts, win) });
     }
-    out.push({ left: 100, text: "今天" });
+    // 交界:now。
+    out.push({ left: 50, text: "今天" });
+    // 未来刻度映射到右半 (50%,100%];从 step 起,跳过与 now 重叠的 0。
+    for (let i = step; i < count; i += step) {
+      const ts = now + i * bucket_sec;
+      out.push({ left: 50 + (i / count) * 50, text: bucketLabel(ts, win) });
+    }
     return out;
   }, [buckets, win]);
 
@@ -238,17 +247,6 @@ function positionReservationsInRange(
   });
 }
 
-function positionReservations(
-  entries: OverlayEntry[],
-  buckets: TimelineBuckets,
-): PositionedReservation[] {
-  return positionReservationsInRange(
-    entries,
-    buckets.start_ts,
-    buckets.start_ts + buckets.count * buckets.bucket_sec,
-  );
-}
-
 interface ReservationBandProps {
   reservations: PositionedReservation[];
   onEnter: (rect: DOMRect, entry: OverlayEntry) => void;
@@ -315,15 +313,16 @@ export function StateTimeline({
 
   const winFinal: Window = win ?? "7d";
   const hasBuckets = !!buckets && buckets.count > 0;
-  const reservations = hasBuckets && buckets
-    ? positionReservations(overlayEntries, buckets)
-    : [];
+  const historyStart = hasBuckets && buckets ? buckets.start_ts : 0;
   const historyEnd = hasBuckets && buckets
     ? buckets.start_ts + buckets.count * buckets.bucket_sec
     : 0;
-  const upcomingEnd = historyEnd + 7 * 86400;
-  const upcomingReservations = historyEnd > 0
-    ? positionReservationsInRange(overlayEntries, historyEnd, upcomingEnd)
+  // 未来段与历史段等长(24h→+24h、7d→+7d、30d→+30d),视觉比例始终 1:1。
+  const futureSpan = hasBuckets && buckets ? buckets.count * buckets.bucket_sec : 0;
+  const futureEnd = historyEnd + futureSpan;
+  // 预约按「历史 + 未来」整条总跨度定位;NOW 落在正中(50%)。
+  const reservations = hasBuckets && buckets
+    ? positionReservationsInRange(overlayEntries, historyStart, futureEnd)
     : [];
 
   function showReservation(rect: DOMRect, entry: OverlayEntry) {
@@ -370,40 +369,6 @@ export function StateTimeline({
         </div>
       )}
 
-      {upcomingReservations.length > 0 && (
-        <section
-          data-testid="timeline-upcoming-reservations"
-          aria-label="未来七天预订"
-          className="mb-3 rounded-md border border-[#7C8CFF]/25 bg-[#7C8CFF]/[0.06] px-2.5 py-2"
-        >
-          <div className="mb-1.5 flex items-center justify-between font-mono text-[9px] tracking-[0.14em] text-fg-muted">
-            <span>未来预订 · 7D</span>
-            <span>NOW → +7D</span>
-          </div>
-          <ReservationBand
-            reservations={upcomingReservations}
-            onEnter={showReservation}
-            onLeave={hide}
-            testId="timeline-upcoming-reservation-band"
-            itemTestIdPrefix="timeline-upcoming-reservation"
-          />
-          <div className="relative mt-1 h-3 font-mono text-[8px] text-fg-subtle">
-            {[0, 1, 3, 5, 7].map((day) => (
-              <span
-                key={day}
-                className="absolute whitespace-nowrap"
-                style={{
-                  left: `${(day / 7) * 100}%`,
-                  transform: day === 0 ? undefined : day === 7 ? "translateX(-100%)" : "translateX(-50%)",
-                }}
-              >
-                {day === 0 ? "NOW" : `+${day}D`}
-              </span>
-            ))}
-          </div>
-        </section>
-      )}
-
       {hasBuckets && buckets && (
         <div data-testid="timeline-tracks" className="relative flex flex-col gap-1.5">
           {reservations.length > 0 && (
@@ -414,6 +379,7 @@ export function StateTimeline({
               <div className="text-right text-[9px] text-fg-muted font-mono tracking-[0.16em] uppercase">
                 预订
               </div>
+              {/* 预约横跨「历史 + 未来」整条宽度 */}
               <ReservationBand
                 reservations={reservations}
                 onEnter={showReservation}
@@ -422,17 +388,18 @@ export function StateTimeline({
             </div>
           )}
 
-          {/* 登录行 */}
+          {/* 登录行(heat 仅占左半 = 历史段) */}
           <div className="grid grid-cols-[56px_1fr] items-center gap-2.5">
             <div className="text-right text-[9px] text-fg-muted font-mono tracking-[0.16em] uppercase">
               登录
             </div>
-            <HeatRow
-              buckets={buckets}
-              variant="login"
-              testIdPrefix="timeline-login-row"
-              ariaLabel="login frequency"
-              onCellEnter={(rect, i) => {
+            <div className="grid grid-cols-2">
+              <HeatRow
+                buckets={buckets}
+                variant="login"
+                testIdPrefix="timeline-login-row"
+                ariaLabel="login frequency"
+                onCellEnter={(rect, i) => {
                 const c = buckets.login[i] ?? 0;
                 const startTs = buckets.start_ts + i * buckets.bucket_sec;
                 const detail = buckets.login_detail?.[i] ?? [];
@@ -466,20 +433,23 @@ export function StateTimeline({
                 );
               }}
               onCellLeave={hide}
-            />
+              />
+              <div aria-hidden />
+            </div>
           </div>
 
-          {/* 重启行 */}
+          {/* 重启行(heat 仅占左半 = 历史段) */}
           <div className="grid grid-cols-[56px_1fr] items-center gap-2.5">
             <div className="text-right text-[9px] text-fg-muted font-mono tracking-[0.16em] uppercase">
               重启
             </div>
-            <HeatRow
-              buckets={buckets}
-              variant="reboot"
-              testIdPrefix="timeline-reboot-row"
-              ariaLabel="reboot frequency"
-              onCellEnter={(rect, i) => {
+            <div className="grid grid-cols-2">
+              <HeatRow
+                buckets={buckets}
+                variant="reboot"
+                testIdPrefix="timeline-reboot-row"
+                ariaLabel="reboot frequency"
+                onCellEnter={(rect, i) => {
                 const c = buckets.reboot[i] ?? 0;
                 const startTs = buckets.start_ts + i * buckets.bucket_sec;
                 show(
@@ -499,28 +469,41 @@ export function StateTimeline({
                 );
               }}
               onCellLeave={hide}
-            />
+              />
+              <div aria-hidden />
+            </div>
           </div>
 
-          {/* 状态行 */}
+          {/* 状态行(仅占左半 = 历史段) */}
           <div className="grid grid-cols-[56px_1fr] items-center gap-2.5">
             <div className="text-right text-[9px] text-fg-muted font-mono tracking-[0.16em] uppercase">
               状态
             </div>
-            <StateBand segments={segments} />
+            <div className="grid grid-cols-2">
+              <StateBand segments={segments} />
+              <div aria-hidden />
+            </div>
           </div>
 
-          {/* NOW 红虚线:贴右边贯穿全部可见轨道 */}
+          {/* NOW 红虚线:落在历史↔未来交界。用与各行相同的 [56px 1fr] 网格
+              让竖线天然对齐内容区,再在内容格 50% 处画线。 */}
           <div
             data-testid="timeline-now"
             aria-hidden
-            className="pointer-events-none absolute right-0 top-0 bottom-0"
-            style={{ borderRight: "1px dashed var(--state-busy)" }}
+            className="pointer-events-none absolute inset-0 grid grid-cols-[56px_1fr] gap-2.5"
           >
-            <span className="absolute -top-3 -right-1 text-[8px] tracking-[0.18em] font-mono"
-              style={{ color: "var(--state-busy)" }}>
-              NOW
-            </span>
+            <div />
+            <div className="relative">
+              <div
+                className="absolute top-0 bottom-0"
+                style={{ left: "50%", borderRight: "1px dashed var(--state-busy)" }}
+              >
+                <span className="absolute -top-3 -translate-x-1/2 text-[8px] tracking-[0.18em] font-mono"
+                  style={{ color: "var(--state-busy)" }}>
+                  NOW
+                </span>
+              </div>
+            </div>
           </div>
         </div>
       )}

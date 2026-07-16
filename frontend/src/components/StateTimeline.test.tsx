@@ -72,6 +72,9 @@ test("renders three rows + axis + NOW marker when buckets present", () => {
   expect(screen.getByTestId("timeline-now")).toBeInTheDocument();
 });
 
+// 总跨度 = 历史 + 未来(等长) = 2 × count × bucket_sec。24h → 48 桶宽。
+const TOTAL_UNITS = 48;
+
 test("renders reservation as the first track with centered label", () => {
   const buckets = makeBuckets();
   renderWithProviders(
@@ -93,12 +96,44 @@ test("renders reservation as the first track with centered label", () => {
   const tracks = screen.getByTestId("timeline-tracks");
   expect(tracks.firstElementChild).toBe(screen.getByTestId("timeline-reservation-row"));
   expect(screen.getByTestId("timeline-reservation-0")).toHaveTextContent("alice");
-  expect(screen.queryByText("进行中")).not.toBeInTheDocument();
+  // 历史预约落在左半:start+3600 → left = (1/48)*100
+  expect(screen.getByTestId("timeline-reservation-0")).toHaveStyle({
+    left: `${(1 / TOTAL_UNITS) * 100}%`,
+    width: `${(2 / TOTAL_UNITS) * 100}%`,
+  });
 });
 
-test("clips reservations to the bucket window and ignores invisible ranges", () => {
+test("future reservations render on the right half of the unified track", () => {
   const buckets = makeBuckets();
-  const end = buckets.start_ts + buckets.count * buckets.bucket_sec;
+  const now = buckets.start_ts + buckets.count * buckets.bucket_sec;
+  const futureEnd = now + buckets.count * buckets.bucket_sec; // 未来段末尾
+  renderWithProviders(
+    <StateTimeline
+      segments={[{ ts: buckets.start_ts, state: "FREE", duration_sec: 86400 }]}
+      buckets={buckets}
+      window="24h"
+      overlayEntries={[
+        // 未来预约:now + 6h ~ now + 12h → 落在右半 (50%,...)
+        { start_ts: now + 6 * 3600, end_ts: now + 12 * 3600, label: "future", detail: "next" },
+        // 完全超出未来段(> futureEnd)→ 不可见
+        { start_ts: futureEnd + 3600, end_ts: futureEnd + 7200, label: "outside", detail: "later" },
+      ]}
+    />,
+  );
+
+  const track = within(screen.getByTestId("timeline-reservation-row"));
+  expect(track.getByText("future")).toBeInTheDocument();
+  // now+6h → left = 50 + (6/48)*100
+  expect(screen.getByTestId("timeline-reservation-0")).toHaveStyle({
+    left: `${50 + (6 / TOTAL_UNITS) * 100}%`,
+  });
+  expect(track.queryByText("outside")).not.toBeInTheDocument();
+});
+
+test("clips reservations to the full span and ignores invisible ranges", () => {
+  const buckets = makeBuckets();
+  const futureEnd =
+    buckets.start_ts + 2 * buckets.count * buckets.bucket_sec; // 历史+未来末尾
   renderWithProviders(
     <StateTimeline
       segments={[{ ts: buckets.start_ts, state: "FREE", duration_sec: 86400 }]}
@@ -106,20 +141,20 @@ test("clips reservations to the bucket window and ignores invisible ranges", () 
       window="24h"
       overlayEntries={[
         {
-          start_ts: buckets.start_ts - 3600,
+          start_ts: buckets.start_ts - 3600, // 越过左边界 → 裁到 0%
           end_ts: buckets.start_ts + 7200,
           label: "alice",
           detail: "project-a",
         },
         {
-          start_ts: end + 1,
-          end_ts: end + 3600,
+          start_ts: futureEnd + 1, // 越过右边界 → 不可见
+          end_ts: futureEnd + 3600,
           label: "outside",
           detail: "project-b",
         },
         {
           start_ts: buckets.start_ts + 100,
-          end_ts: buckets.start_ts + 100,
+          end_ts: buckets.start_ts + 100, // 零长 → 忽略
           label: "invalid",
           detail: "project-c",
         },
@@ -129,11 +164,11 @@ test("clips reservations to the bucket window and ignores invisible ranges", () 
 
   expect(screen.getByTestId("timeline-reservation-0")).toHaveStyle({
     left: "0%",
-    width: `${(2 / 24) * 100}%`,
+    width: `${(2 / TOTAL_UNITS) * 100}%`,
   });
-  const historical = within(screen.getByTestId("timeline-tracks"));
-  expect(historical.queryByText("outside")).not.toBeInTheDocument();
-  expect(historical.queryByText("invalid")).not.toBeInTheDocument();
+  const track = within(screen.getByTestId("timeline-reservation-row"));
+  expect(track.queryByText("outside")).not.toBeInTheDocument();
+  expect(track.queryByText("invalid")).not.toBeInTheDocument();
 });
 
 test("shows reservation details on hover and omits an empty reservation track", () => {
@@ -167,45 +202,6 @@ test("shows reservation details on hover and omits an empty reservation track", 
     />,
   );
   expect(screen.queryByTestId("timeline-reservation-row")).not.toBeInTheDocument();
-});
-
-test("renders upcoming reservations on an independent seven-day schedule", () => {
-  const buckets = makeBuckets();
-  const now = buckets.start_ts + buckets.count * buckets.bucket_sec;
-  renderWithProviders(
-    <StateTimeline
-      segments={[{ ts: buckets.start_ts, state: "FREE", duration_sec: 86400 }]}
-      buckets={buckets}
-      window="24h"
-      overlayEntries={[
-        { start_ts: now + 86400, end_ts: now + 2 * 86400, label: "alice", detail: "future" },
-        { start_ts: now + 8 * 86400, end_ts: now + 9 * 86400, label: "outside", detail: "later" },
-        { start_ts: now - 7200, end_ts: now + 3600, label: "active", detail: "cross-now" },
-      ]}
-    />,
-  );
-
-  const schedule = screen.getByTestId("timeline-upcoming-reservations");
-  expect(schedule).toHaveTextContent("未来预订");
-  expect(screen.getByTestId("timeline-upcoming-reservation-0")).toHaveTextContent("alice");
-  expect(screen.getByTestId("timeline-upcoming-reservation-2")).toHaveStyle({ left: "0%" });
-  expect(schedule).not.toHaveTextContent("outside");
-});
-
-test("omits upcoming schedule when no reservation intersects the next seven days", () => {
-  const buckets = makeBuckets();
-  const now = buckets.start_ts + buckets.count * buckets.bucket_sec;
-  renderWithProviders(
-    <StateTimeline
-      segments={[{ ts: buckets.start_ts, state: "FREE", duration_sec: 86400 }]}
-      buckets={buckets}
-      window="24h"
-      overlayEntries={[
-        { start_ts: now + 8 * 86400, end_ts: now + 9 * 86400, label: "later", detail: "outside" },
-      ]}
-    />,
-  );
-  expect(screen.queryByTestId("timeline-upcoming-reservations")).not.toBeInTheDocument();
 });
 
 test("hover login cell mounts tooltip with detail and overflow", () => {
