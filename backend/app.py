@@ -31,6 +31,12 @@ from backend.version import __version__
 
 log = logging.getLogger("dut_pulse.app")
 
+DASHBOARD_WINDOW_SPECS = {
+    "24h": (24, 3600),
+    "7d": (28, 21600),
+    "30d": (30, 86400),
+}
+
 
 def _overlay_telemetry(app: FastAPI) -> OverlayTelemetry:
     telemetry = getattr(app.state, "overlay_telemetry", None)
@@ -285,10 +291,9 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
         offset: int = Query(0),
     ) -> dict[str, Any]:
         repo: PgRepo = app.state.repo  # type: ignore[assignment]
-        WINDOW_SPECS = {"24h": (24, 3600), "7d": (84, 7200), "30d": (30, 86400)}
-        if window not in WINDOW_SPECS:
+        if window not in DASHBOARD_WINDOW_SPECS:
             raise HTTPException(400, f"unknown window: {window}")
-        buckets, bucket_sec = WINDOW_SPECS[window]
+        buckets, bucket_sec = DASHBOARD_WINDOW_SPECS[window]
         now = int(time.time())
         window_start = now - buckets * bucket_sec
 
@@ -519,7 +524,7 @@ def create_app(dsn: str, *, static_dir: str | None = None) -> FastAPI:
     async def get_host(host_id: int, window: str = Query("7d")) -> dict[str, Any]:
         repo: PgRepo = app.state.repo  # type: ignore[assignment]
         # 详情页"钻取"语义:桶比首页更细 — 24h=1h/桶,7d=1h/桶,30d=1d/桶。
-        # 首页 7d/30d 是 7h、30h 桶,详情页用更细桶让用户看到日内/日级波动。
+        # 首页 7d/30d 是 6h、1d 桶,详情页用更细桶让用户看到日内/日级波动。
         WINDOW_SPECS = {"24h": (24, 3600), "7d": (168, 3600), "30d": (30, 86400)}
         if window not in WINDOW_SPECS:
             raise HTTPException(422, f"invalid window: {window}")

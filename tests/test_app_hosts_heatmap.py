@@ -8,6 +8,18 @@ from __future__ import annotations
 
 import time
 
+import pytest
+
+import backend.app as app_module
+
+
+def test_dashboard_window_specs():
+    assert getattr(app_module, "DASHBOARD_WINDOW_SPECS", None) == {
+        "24h": (24, 3600),
+        "7d": (28, 21600),
+        "30d": (30, 86400),
+    }
+
 
 async def _add_host(repo, ssh_target: str = "root@1.2.3.4") -> int:
     async with repo.pool.acquire() as c:
@@ -78,3 +90,20 @@ async def test_heatmap_empty_bucket_is_none(app_client, pg_repo):
     [h] = [x for x in r.json()["hosts"] if x["id"] == hid]
     hm = h["heatmap"]
     assert all(b == "NONE" for b in hm)
+
+
+@pytest.mark.parametrize(
+    ("window", "expected_count"),
+    [("24h", 24), ("7d", 28), ("30d", 30)],
+)
+async def test_dashboard_window_bucket_counts(app_client, pg_repo, window, expected_count):
+    client, _ = app_client
+    hid = await _add_host(pg_repo)
+
+    r = await client.get("/api/hosts", params={"window": window})
+
+    assert r.status_code == 200
+    [host] = [item for item in r.json()["hosts"] if item["id"] == hid]
+    assert len(host["heatmap"]) == expected_count
+    assert len(host["login_heatmap"]) == expected_count
+    assert len(host["reboot_heatmap"]) == expected_count
