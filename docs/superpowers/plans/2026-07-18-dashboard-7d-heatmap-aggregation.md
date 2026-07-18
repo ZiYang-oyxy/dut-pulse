@@ -107,24 +107,24 @@ git commit -m "fix(dashboard): aggregate 7d heatmap buckets"
 - Consumes: `.env.remote`、`scripts/remote.sh sync`、SSH tunnel。
 - Produces: 已重启且健康的生产服务，以及真实数据桶数验收结果。
 
-- [ ] **Step 1: 部署预检**
+- [x] **Step 1: 部署预检**
 
 运行 `git status --short`、检查 `.env.remote`，并用 BatchMode SSH 验证中控机可达。确认 rsync 工作树范围只有本次预期内容。
 
-- [ ] **Step 2: 执行完整同步**
+- [x] **Step 2: 执行完整同步**
 
 Run: `./scripts/remote.sh sync`
 
 Expected: 输出包含 `OK — upgrade healthy` 和 `active`；smoke 1–7 通过。若仅第 8 步因生产环境无 pytest 失败，按既有已知噪音判定部署成功。
 
-- [ ] **Step 3: 验证生产 API**
+- [x] **Step 3: 验证生产 API**
 
 经 SSH tunnel 请求三个窗口，断言真实主机的三条数组长度集合分别为 `24h={24}`、`7d={28}`、`30d={30}`，且对应窗口内三条数组逐主机等长。
 
-- [ ] **Step 4: 验证生产页面**
+- [x] **Step 4: 验证生产页面**
 
 打开首页并切换 `7D`，确认主机行热力条为 28 格、登录/重启频次条对齐，页面无可见错误。
 
-- [ ] **Step 5: 收尾检查**
+- [x] **Step 5: 收尾检查**
 
 运行 `git status --short`，确认没有本次测试或浏览器验证产生的未预期文件。
